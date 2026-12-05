@@ -1,6 +1,9 @@
 {
   "about": "What each build of the app brought, in plain words. Shown once after an update (changelog.js): every build newer than the one this PC had. Add the next build's entry here with its changes.",
   "builds": {
+    "15": [
+      "\"Desktop shortcut on updates\" off now really keeps the shortcut off your desktop after an update, and turning it back on brings it back."
+    ],
     "14": [
       "Every game is in the app now. They're all browser versions: the same games as in Discord and on the web, in the app's built-in browser.",
       "Each game says how it runs (RUNS AS) next to Play."

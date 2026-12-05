@@ -45,6 +45,9 @@ Source: "..\dist\win-unpacked\*"; DestDir: "{app}"; Flags: ignoreversion recurse
 ; the last build's program files (the sign-in and settings are elsewhere and stay)
 Type: filesandordirs; Name: "{app}\resources"
 Type: filesandordirs; Name: "{app}\locales"
+; (build 15) the desktop shortcut task off (the app's "Desktop shortcut on updates" setting off: /MERGETASKS=!desktopicon):
+; the shortcut an earlier install made goes too, instead of staying on the desktop
+Type: files; Name: "{autodesktop}\{#AppName}.lnk"; Tasks: not desktopicon
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"

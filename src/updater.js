@@ -70,7 +70,9 @@ function createUpdater({ app, dialog, net, getWindow, ownBuild, repo, file, setu
     const out = path.join(os.tmpdir(), `armeniabot-Activities-Setup-build-${offer.build}.exe`);
     fs.writeFileSync(out, buf);
     if (ui) ui.progress(null, offer.build);
-    spawn(out, installArgs(setupArgs()), { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+    const args = installArgs(setupArgs());
+    if (log.info) log.info('[update] running the installer for build', offer.build, 'with', args.join(' '));
+    spawn(out, args, { detached: true, stdio: 'ignore', windowsHide: false }).unref();
     app.quit();
   }
 
