@@ -23,6 +23,24 @@
       "builtin": true,
       "online": true,
       "title": "Pokémon Infinite Fusion"
+    },
+    "mk64": {
+      "builtin": true,
+      "online": true,
+      "title": "Mario Kart 64",
+      "rom": true
+    },
+    "plat": {
+      "builtin": true,
+      "online": true,
+      "title": "Pokémon Platinum",
+      "rom": true
+    },
+    "crystal": {
+      "builtin": true,
+      "online": true,
+      "title": "Procedural Crystal",
+      "rom": true
     }
   }
 }

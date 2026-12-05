@@ -32,7 +32,9 @@ if (info && location.origin === info.server) {
       folder: info.romFolder,
       list: () => ipcRenderer.invoke('native:roms', 'list'),
       read: name => ipcRenderer.invoke('native:roms', 'read', String(name)),
-      open: () => ipcRenderer.invoke('native:roms', 'open')
+      open: () => ipcRenderer.invoke('native:roms', 'open'),
+      // the PC's own file picker, starting in the ROMs folder: { name, data } or null (accept: the game's ".nds,.zip" list)
+      pick: accept => ipcRenderer.invoke('native:roms', 'pick', String(accept || ''))
     },
     openExternal: url => ipcRenderer.send('native:open', String(url || '')),
     checkForUpdates: () => ipcRenderer.invoke('native:update')

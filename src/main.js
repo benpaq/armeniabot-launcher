@@ -155,11 +155,25 @@ ipcMain.on('native:info', e => {
 ipcMain.on('native:open', (e, url) => { if (fromLibrary(e)) openOutside(url); });
 ipcMain.handle('native:install', (e, id) => (fromLibrary(e) ? packs.install(String(id)) : null));
 ipcMain.handle('native:uninstall', (e, id) => (fromLibrary(e) ? packs.uninstall(String(id)) : null));
+// a file the player picked in the PC's own picker (any folder: they chose it), for the game that asked
+function readPicked(full) {
+  const st = fs.statSync(full);
+  if (!st.isFile() || st.size > 2 * 1024 * 1024 * 1024) throw new Error('That file is too big.');
+  const buf = fs.readFileSync(full);
+  return { name: path.basename(full), data: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) };
+}
 ipcMain.handle('native:roms', async (e, op, name) => {
   if (!fromLibrary(e)) return null;
   if (op === 'list') return roms.list();
   if (op === 'read') return roms.read(name);
   if (op === 'open') { await shell.openPath(roms.folder); return true; }
+  if (op === 'pick') {   // the PC's own file picker for a game's ROM (name = the game's accept="" list), starting in the ROMs folder
+    const exts = String(name || '').split(',').map(x => x.trim().replace(/^\./, '').toLowerCase()).filter(x => /^[a-z0-9]{1,8}$/.test(x));
+    const r = await dialog.showOpenDialog(win, { title: 'Pick your ROM', defaultPath: roms.folder, properties: ['openFile'],
+      filters: exts.length ? [{ name: 'Game files', extensions: exts }, { name: 'All files', extensions: ['*'] }] : [] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    return readPicked(r.filePaths[0]);
+  }
   return null;
 });
 
