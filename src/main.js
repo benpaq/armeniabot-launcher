@@ -173,11 +173,13 @@ ipcMain.on('native:presence', (e, g) => {
   if (!g || typeof g !== 'object') return presence.setGame(null);
   presence.setGame({ id: str(g.id, 40), title: str(g.title, 128), details: str(g.details, 200), state: str(g.state, 200), image: str(g.image, 300), icon: str(g.icon, 300) });
 });
-// the bot's Discord application id (its /api/config, the same one the library signs in with)
+// how rich presence is doing, for the library's SETTINGS (connected, or why not)
+ipcMain.handle('native:presence-status', e => (fromLibrary(e) && presence ? presence.state() : null));
+// the bot's Discord application id (its /config.json, the same one the library signs in with)
 let clientIdAsk = null;
 function clientId() {
   if (!clientIdAsk) {
-    clientIdAsk = net.fetch(SERVER + '/api/config').then(r => (r.ok ? r.json() : {})).then(c => String((c && c.clientId) || ''))
+    clientIdAsk = net.fetch(SERVER + '/config.json').then(r => (r.ok ? r.json() : {})).then(c => String((c && c.clientId) || ''))
       .catch(() => '').then(id => { if (!id) clientIdAsk = null; return id; });
   }
   return clientIdAsk;
@@ -225,7 +227,17 @@ app.whenReady().then(() => {
     if (win && !win.isDestroyed()) win.webContents.send('native:settings', all);
     if (presence) presence.refresh();
   });
-  presence = createPresence({ getClientId: clientId, enabled: () => !!settings.get('richPresence'), server: SERVER_ORIGIN });
+  // (what it did goes to %APPDATA%\armeniabot Activities\presence.log, kept small)
+  const plog = path.join(app.getPath('userData'), 'presence.log');
+  const pwrite = (...a) => {
+    try {
+      if (fs.existsSync(plog) && fs.statSync(plog).size > 256 * 1024) fs.renameSync(plog, plog + '.old');
+      fs.appendFileSync(plog, `${new Date().toISOString()} ${a.join(' ')}\n`);
+    } catch { /* fine */ }
+  };
+  let plast = '';
+  const plogger = { info: (...a) => pwrite(...a), warn: (...a) => { const t = a.join(' '); if (t !== plast) { plast = t; pwrite(...a); } } };
+  presence = createPresence({ getClientId: clientId, enabled: () => !!settings.get('richPresence'), server: SERVER_ORIGIN, log: plogger });
   presence.start();
   packs = createPacks({ dir: app.getPath('userData'), net, bundled: PORTED, catalogUrl: CATALOG_URL, onChange: sendGames });
   roms = createRoms(path.join(app.getPath('documents'), 'armeniabot Activities', ROM_FOLDER_NAME));

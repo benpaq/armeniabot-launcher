@@ -51,7 +51,8 @@ const okUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' 
 // Discord wants details/state of 2..128 characters, and https image links of at most 256.
 function activityFor(game, startedAt, server) {
   if (!game) return null;
-  const a = { type: 0, timestamps: { start: Math.floor(startedAt / 1000) }, instance: false };
+  // (Discord's activity times are in milliseconds)
+  const a = { type: 0, timestamps: { start: Math.floor(startedAt) }, instance: false };
   const details = cut(game.details || (game.id ? `Playing ${game.title || 'a game'}` : 'In the library'), 128);
   if (details.length >= 2) a.details = details;
   const state = cut(game.state, 128);
@@ -64,9 +65,15 @@ function activityFor(game, startedAt, server) {
   return a;
 }
 
+// (before the library has said anything, or a library that doesn't yet: "In the library")
+const LIBRARY = Object.freeze({ id: '', title: 'armeniabot Activities', details: 'In the library' });
+
 function createPresence({ getClientId, enabled, server = '', log = console, paths = pipePaths, now = Date.now }) {
   let sock = null, ready = false, connecting = false, timer = null, inbuf = Buffer.alloc(0);
-  let game = null, gameKey = '', startedAt = now(), sentKey = '', nonce = 0, stopped = false;
+  // what happened last, for the library's settings (status()) and the app's presence.log
+  let lastError = '', user = '', pipe = '', tries = 0;
+  const note = (msg) => { lastError = msg; try { log.warn && log.warn('[presence]', msg); } catch { /* fine */ } };
+  let game = LIBRARY, gameKey = '', startedAt = now(), sentKey = '', nonce = 0, stopped = false;
 
   function send(op, data) { if (sock && !sock.destroyed) sock.write(encode(op, data)); }
   function push() {
@@ -89,26 +96,32 @@ function createPresence({ getClientId, enabled, server = '', log = console, path
     connecting = true;
     let clientId = '';
     try { clientId = String((await getClientId()) || ''); } catch { clientId = ''; }
-    if (!/^\d{5,25}$/.test(clientId)) { connecting = false; return later(); }
+    if (!/^\d{5,25}$/.test(clientId)) { connecting = false; note('The bot did not say its Discord application id (/config.json).'); return later(); }
+    tries += 1;
     const list = paths();
     const tryAt = i => {
-      if (i >= list.length) { connecting = false; return later(); }
+      if (i >= list.length) { connecting = false; note('Discord is not open on this PC (no discord-ipc pipe).'); return later(); }
       const s = net.createConnection(list[i]);
       const fail = () => { s.removeAllListeners(); s.destroy(); tryAt(i + 1); };
       s.once('error', fail);
       s.once('connect', () => {
         s.removeListener('error', fail);
         connecting = false;
-        sock = s;
+        sock = s; pipe = list[i];
         s.on('data', d => {
           const r = decode(Buffer.concat([inbuf, d]));
           inbuf = r.rest;
           if (r.bad) { drop(); return later(); }
           for (const f of r.frames) {
             if (f.op === OP.PING) send(OP.PONG, f.data);
-            else if (f.op === OP.CLOSE) { log.warn && log.warn('[presence] Discord closed:', f.data && f.data.message); drop(); return later(); }
-            else if (f.op === OP.FRAME && f.data && f.data.evt === 'READY') { ready = true; push(); }
-            else if (f.op === OP.FRAME && f.data && f.data.evt === 'ERROR') log.warn && log.warn('[presence]', f.data.data && f.data.data.message);
+            else if (f.op === OP.CLOSE) { note(`Discord closed the connection: ${(f.data && (f.data.message || f.data.code)) || 'no reason'}`); drop(); return later(); }
+            else if (f.op === OP.FRAME && f.data && f.data.evt === 'READY') {
+              ready = true; lastError = '';
+              user = (f.data.data && f.data.data.user && (f.data.data.user.global_name || f.data.data.user.username)) || '';
+              log.info && log.info('[presence] connected to Discord' + (user ? ` as ${user}` : ''));
+              push();
+            }
+            else if (f.op === OP.FRAME && f.data && f.data.evt === 'ERROR') note(`Discord said: ${(f.data.data && f.data.data.message) || 'an error'}`);
           }
         });
         s.on('error', () => {});
@@ -122,7 +135,7 @@ function createPresence({ getClientId, enabled, server = '', log = console, path
   return {
     // what the library has open now (null: nothing to show); the time played starts over with another game
     setGame(next) {
-      const g = next && typeof next === 'object' ? next : null;
+      const g = next && typeof next === 'object' ? next : LIBRARY;
       const key = g ? String(g.id || '') : '';
       if (key !== gameKey) { gameKey = key; startedAt = now(); }
       game = g;
@@ -135,7 +148,7 @@ function createPresence({ getClientId, enabled, server = '', log = console, path
     },
     start() { stopped = false; connect(); },
     stop() { stopped = true; clearTimeout(timer); if (ready) { game = null; sentKey = ''; push(); } setTimeout(drop, 200); },
-    state: () => ({ ready, connected: !!sock, game })
+    state: () => ({ ready, connected: !!sock, game, user, error: lastError, pipe, tries, on: !!enabled() })
   };
 }
 

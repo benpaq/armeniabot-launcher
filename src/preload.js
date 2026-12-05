@@ -50,6 +50,8 @@ if (info && location.origin === info.server) {
     // Discord rich presence (build 9): what's open now, { id, title, details, state, image, icon } or null; the app
     // shows it only while the richPresence setting is on
     presence: g => ipcRenderer.send('native:presence', g && typeof g === 'object' ? JSON.parse(JSON.stringify(g)) : null),
+    // { on, ready, connected, user, error, tries } (build 11)
+    presenceStatus: () => ipcRenderer.invoke('native:presence-status'),
     // the window's full screen (F11 / Alt+Enter do the same): isOn(), toggle(on?) (build 8)
     fullscreen: {
       isOn: () => full,

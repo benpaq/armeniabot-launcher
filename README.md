@@ -27,7 +27,7 @@ play.armeniabot.com, because it shows that same library page from the bot.
 - **No bot connection** shows a small offline page that tries again every 20 seconds.
 - **Keys:** F11 or Alt+Enter full screen (also the library's FULL SCREEN button), Ctrl+Shift+R reload, Ctrl+Shift+I developer tools, Ctrl + / - / 0 zoom.
 - **Settings** (build 8, `src/settings.js`, `%APPDATA%\armeniabot Activities\settings.json`), from the library's SETTINGS button: show or hide the games that aren't in the app yet, and whether updates put the desktop shortcut back (off = the updater runs the installer with `/MERGETASKS=!desktopicon`).
-- **Discord rich presence** (build 9, `src/presence.js`, setting `richPresence`, on by default): the library page tells the app what is open (`armeniaNative.presence({ id, title, details, state, image, icon })`, from `pollLive`), and the app shows it through the Discord client's local pipe (`discord-ipc-0..9`), with the bot's application id from `/api/config`. No Discord open: it tries again every 20 s.
+- **Discord rich presence** (build 9, `src/presence.js`, setting `richPresence`, on by default): the library page tells the app what is open (`armeniaNative.presence({ id, title, details, state, image, icon })`, from `pollLive`), and the app shows it through the Discord client's local pipe (`discord-ipc-0..9`), with the bot's application id from `/config.json`. No Discord open: it tries again every 20 s.
 
 ## Releases and updates
 

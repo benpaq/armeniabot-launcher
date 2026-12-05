@@ -29,7 +29,7 @@ test('activity: the game, what is happening in it, time played, cover; nothing t
   const a = activityFor({ id: 'crystal', title: 'Procedural Crystal', state: 'Route 3', image: 'https://play.armeniabot.com/covers/crystal.png' }, 1700000000000, 'https://play.armeniabot.com');
   assert.strictEqual(a.details, 'Playing Procedural Crystal');
   assert.strictEqual(a.state, 'Route 3');
-  assert.strictEqual(a.timestamps.start, 1700000000);
+  assert.strictEqual(a.timestamps.start, 1700000000000);
   assert.strictEqual(a.assets.large_image, 'https://play.armeniabot.com/covers/crystal.png');
   assert.deepStrictEqual(a.buttons, [{ label: 'Play on armeniabot', url: 'https://play.armeniabot.com/' }]);
   const b = activityFor({ id: '', state: 'x'.repeat(300), image: 'http://not-https/x.png' }, 0, 'http://localhost:8120');
