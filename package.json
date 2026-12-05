@@ -13,17 +13,30 @@
   },
   "devDependencies": {
     "electron": "45.6.1",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.0",
+    "yazl": "^3.3.1"
   },
   "build": {
     "appId": "com.armeniabot.activities",
     "productName": "armeniabot Activities",
     "executableName": "armeniabot Activities",
-    "directories": { "output": "dist" },
-    "files": [ "src/**/*", "package.json" ],
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
     "asar": true,
     "win": {
-      "target": [ { "target": "dir", "arch": [ "x64" ] } ],
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "build/icon.ico",
       "signAndEditExecutable": true
     },
@@ -33,5 +46,8 @@
       "enableNodeCliInspectArguments": false,
       "onlyLoadAppFromAsar": true
     }
+  },
+  "dependencies": {
+    "yauzl": "^3.4.0"
   }
 }

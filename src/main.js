@@ -5,15 +5,19 @@
 // the web, so both always match (benpaq 2026-12-05: "all updates would also have to be ported to both").
 // Signing in is the website's "Sign in with Discord", inside this window; saves live on the bot, so they
 // are the same everywhere. preload.js tells the page it is in the app and which games are ready here
-// (ported.json); the page (web/main.js on the bot) shows "Not available yet" on the rest.
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, net, session, shell } = require('electron');
+// (packs.json, packs.js); the page (web/main.js on the bot) shows "Not available yet" on the rest, and INSTALL /
+// UNINSTALL on the ones that are (a game's own files then come from this PC: serve()). The player's ROMs go in
+// Documents\armeniabot Activities\ROMs (local.js), where the games can read them.
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, net, protocol, session, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { SERVER, RELEASES_REPO, SETUP_FILE, SIGN_IN_HOSTS } = require('./config');
+const { SERVER, RELEASES_REPO, SETUP_FILE, SIGN_IN_HOSTS, CATALOG_URL, ROM_FOLDER_NAME } = require('./config');
 const { createUpdater } = require('./updater');
+const { createPacks } = require('./packs');
+const { fileResponse, createRoms } = require('./local');
 
 const BUILD = (() => { try { return Number(require('./build.json').build) || 0; } catch { return 0; } })();
-const PORTED = (() => { try { return require('./ported.json').games || {}; } catch { return {}; } })();
+const PORTED = (() => { try { return require('./ported.json'); } catch { return { games: {} }; } })();
 const SERVER_ORIGIN = new URL(SERVER).origin;
 
 app.setAppUserModelId('com.armeniabot.activities');
@@ -21,6 +25,7 @@ app.setAppUserModelId('com.armeniabot.activities');
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 
 let win = null;
+let packs = null, roms = null;
 
 // The browser's name, as a plain Chrome's (Discord's sign-in page treats unknown browsers worse)
 app.userAgentFallback = app.userAgentFallback.replace(/ Electron\/\S+/, '').replace(/ armeniabot\S*\/\S+/gi, '');
@@ -113,6 +118,25 @@ function createWindow() {
   return win;
 }
 
+// ---- an installed game's files come from this PC; everything else (the library, the bot's API, .html pages) from the bot
+function serve() {
+  const scheme = new URL(SERVER).protocol.slice(0, -1);
+  protocol.handle(scheme, req => {
+    try {
+      const u = new URL(req.url);
+      if (u.origin === SERVER_ORIGIN && req.method === 'GET') {
+        const file = packs.fileFor(u.pathname);
+        if (file) return fileResponse(file, req.headers.get('range'));
+      }
+    } catch (err) { console.error('[serve]', err.message); }
+    return net.fetch(req, { bypassCustomProtocolHandlers: true });
+  });
+}
+function sendGames() {
+  if (win && !win.isDestroyed()) win.webContents.send('native:games', packs.all());
+}
+const fromLibrary = e => isServer(e.senderFrame && e.senderFrame.url);
+
 // ---- what the page may ask for: only the library's own page, and only what games use
 const ALLOWED = new Set(['fullscreen', 'pointerLock', 'keyboardLock', 'media', 'clipboard-sanitized-write', 'clipboard-read', 'midi', 'idle-detection', 'window-management']);
 function permissions() {
@@ -122,9 +146,19 @@ function permissions() {
 }
 
 ipcMain.on('native:info', e => {
-  e.returnValue = { app: 'armeniabot Activities', version: app.getVersion(), build: BUILD, server: SERVER_ORIGIN, ported: PORTED };
+  e.returnValue = { app: 'armeniabot Activities', version: app.getVersion(), build: BUILD, server: SERVER_ORIGIN,
+    games: packs ? packs.all() : {}, romFolder: roms ? roms.folder : '' };
 });
-ipcMain.on('native:open', (e, url) => { if (isServer(e.senderFrame && e.senderFrame.url)) openOutside(url); });
+ipcMain.on('native:open', (e, url) => { if (fromLibrary(e)) openOutside(url); });
+ipcMain.handle('native:install', (e, id) => (fromLibrary(e) ? packs.install(String(id)) : null));
+ipcMain.handle('native:uninstall', (e, id) => (fromLibrary(e) ? packs.uninstall(String(id)) : null));
+ipcMain.handle('native:roms', async (e, op, name) => {
+  if (!fromLibrary(e)) return null;
+  if (op === 'list') return roms.list();
+  if (op === 'read') return roms.read(name);
+  if (op === 'open') { await shell.openPath(roms.folder); return true; }
+  return null;
+});
 
 nativeTheme.themeSource = 'dark';
 Menu.setApplicationMenu(null);
@@ -136,8 +170,13 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(() => {
+  packs = createPacks({ dir: app.getPath('userData'), net, bundled: PORTED, catalogUrl: CATALOG_URL, onChange: sendGames });
+  roms = createRoms(path.join(app.getPath('documents'), 'armeniabot Activities', ROM_FOLDER_NAME));
+  serve();
   permissions();
   createWindow();
+  // the newest list of games ready in the app (packs.json); the page is told when it changes
+  packs.refresh();
   const updater = createUpdater({ app, dialog, net, getWindow: () => win, ownBuild: BUILD, repo: RELEASES_REPO, file: SETUP_FILE });
   ipcMain.handle('native:update', e => (isServer(e.senderFrame && e.senderFrame.url) ? updater.check(true) : null));
   updater.start();

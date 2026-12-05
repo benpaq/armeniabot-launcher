@@ -9,8 +9,14 @@ const SERVER = (process.env.ARMENIABOT_SERVER || 'https://play.armeniabot.com').
 const RELEASES_REPO = process.env.ARMENIABOT_RELEASES_REPO || 'benpaq/armeniabot-launcher-releases';
 const SETUP_FILE = 'armeniabot-Activities-Setup.exe';
 
+// The games ready in the app (and their downloads): packs.json on the releases repo's main branch (packs.js).
+const CATALOG_URL = process.env.ARMENIABOT_CATALOG || `https://raw.githubusercontent.com/${RELEASES_REPO}/main/packs.json`;
+
+// Where people put their own ROMs for the games that need one (the app never downloads ROMs).
+const ROM_FOLDER_NAME = 'ROMs';
+
 // Pages the window itself may go to: the library, and Discord's sign-in (and its captcha).
 // Every other link opens in the computer's own browser.
 const SIGN_IN_HOSTS = [/^discord\.com$/, /^(.+\.)?discord\.com$/, /^(.+\.)?discordapp\.com$/, /^(.+\.)?hcaptcha\.com$/];
 
-module.exports = { SERVER, RELEASES_REPO, SETUP_FILE, SIGN_IN_HOSTS };
+module.exports = { SERVER, RELEASES_REPO, SETUP_FILE, SIGN_IN_HOSTS, CATALOG_URL, ROM_FOLDER_NAME };
