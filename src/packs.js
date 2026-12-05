@@ -4,7 +4,10 @@
 // The list of games ready in the app is packs.json in the public releases repo (fetched when the app opens, so a
 // game can be switched on or updated without a new app build); src/ported.json is the copy built into the app, for
 // when GitHub can't be reached. Each entry:
-//   "daily":  { "builtin": true }                       nothing to download: the library itself runs it
+//   "daily":  { "builtin": true }                       nothing to download: the library itself runs it, always there
+//   "rogue":  { "builtin": true, "online": true }       nothing to download either, but the player adds it (INSTALL) or
+//               takes it off (Uninstall) themselves; it plays straight from the bot. ("builtin" too, so app builds from
+//               before "online" existed still show it as playable.)
 //   "kart":   { "version": 3, "prefix": "/kart/", "url": "https://.../kart-pack-3.zip", "size": 123, "sha256": "...",
 //               "title": "Mario Kart Double Dash", "rom": true }
 // A pack is a zip of the game's page folder, the same files the bot serves under `prefix` (never a ROM). Installing
@@ -22,6 +25,7 @@ function cleanCatalog(raw) {
   const games = raw && typeof raw === 'object' ? raw.games || {} : {};
   for (const [id, g] of Object.entries(games)) {
     if (!ID.test(id) || !g || typeof g !== 'object') continue;
+    if (g.online) { out[id] = { id, online: true, title: String(g.title || ''), rom: !!g.rom }; continue; }
     if (g.builtin) { out[id] = { id, builtin: true, title: String(g.title || '') }; continue; }
     const version = Number(g.version);
     const prefix = String(g.prefix || '');
@@ -75,6 +79,7 @@ function createPacks({ dir, net, bundled, catalogUrl, log = console, onChange = 
     const g = catalog[id];
     if (!g) return { ported: false };
     if (g.builtin) return { ported: true, builtin: true, installed: true };
+    if (g.online) return { ported: true, builtin: false, online: true, size: 0, version: 0, rom: g.rom, installed: !!installed[id], installedVersion: 0, update: false, busy: false, progress: 0, error: '' };
     const have = installed[id];
     const w = work[id];
     return {
@@ -139,6 +144,12 @@ function createPacks({ dir, net, bundled, catalogUrl, log = console, onChange = 
   async function install(id) {
     const g = catalog[id];
     if (!g || g.builtin) return state(id);
+    if (g.online) {                                          // nothing to fetch: just on this PC's list now
+      installed[id] = { online: true, at: Date.now() };
+      saveInstalled();
+      onChange();
+      return state(id);
+    }
     if (work[id] && !work[id].error) return state(id);     // already going
     work[id] = { progress: 0, error: '' };
     onChange();
@@ -181,7 +192,7 @@ function createPacks({ dir, net, bundled, catalogUrl, log = console, onChange = 
     try { p = decodeURIComponent(pathname); } catch { return null; }
     if (/\.html?$/i.test(p) || p.endsWith('/')) return null;
     for (const [id, have] of Object.entries(installed)) {
-      if (!p.startsWith(have.prefix)) continue;
+      if (!have || !have.prefix || !p.startsWith(have.prefix)) continue;   // online games have no files here
       const rel = safeRel(p.slice(have.prefix.length));
       if (!rel) return null;
       const full = path.join(root, id, String(have.version), rel);

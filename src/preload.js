@@ -7,7 +7,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const info = ipcRenderer.sendSync('native:info');   // { app, version, build, server, games, romFolder }
 
 if (info && location.origin === info.server) {
-  let games = info.games || {};                       // id -> { ported, builtin, installed, update, busy, progress, size, error, rom }
+  let games = info.games || {};                       // id -> { ported, builtin, online, installed, update, busy, progress, size, error, rom }
   const listeners = new Set();
   ipcRenderer.on('native:games', (e, next) => {
     games = next || {};
@@ -21,7 +21,7 @@ if (info && location.origin === info.server) {
     platform: process.platform,
     // a game is ready in the app (ported); every other game says "Not available yet"
     has: id => !!(games[String(id)] && games[String(id)].ported),
-    // { ported, builtin, installed, update, busy, progress (0..1), size (bytes), error, rom }
+    // { ported, builtin, online, installed, update, busy, progress (0..1), size (bytes), error, rom }
     state: id => copy(games[String(id)]),
     install: id => ipcRenderer.invoke('native:install', String(id)),
     uninstall: id => ipcRenderer.invoke('native:uninstall', String(id)),

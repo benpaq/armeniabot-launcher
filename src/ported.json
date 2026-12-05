@@ -8,6 +8,21 @@
     "battles": {
       "builtin": true,
       "title": "PVP Battles"
+    },
+    "rogue": {
+      "builtin": true,
+      "online": true,
+      "title": "PokéRogue"
+    },
+    "waddle": {
+      "builtin": true,
+      "online": true,
+      "title": "Club Penguin"
+    },
+    "fusion": {
+      "builtin": true,
+      "online": true,
+      "title": "Pokémon Infinite Fusion"
     }
   }
 }

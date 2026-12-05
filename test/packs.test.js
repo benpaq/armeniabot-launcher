@@ -43,3 +43,19 @@ test('installed files are found; pages and other paths are not', () => {
   assert.strictEqual(p.fileFor('/kart/js/a.js'), null);
   assert.ok(!fs.existsSync(path.join(dir, 'games', 'kart')));
 });
+
+test('online games: INSTALL only adds them to this PC, nothing is downloaded', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'packs-'));
+  const net = { fetch: () => { throw new Error('nothing should be fetched'); } };
+  const bundled = { games: { rogue: { builtin: true, online: true, title: 'PokéRogue' }, daily: { builtin: true } } };
+  const p = createPacks({ dir, net, bundled, catalogUrl: '' });
+  assert.deepStrictEqual(cleanCatalog(bundled).rogue, { id: 'rogue', online: true, title: 'PokéRogue', rom: false });
+  assert.strictEqual(p.state('rogue').installed, false);
+  assert.strictEqual(p.state('rogue').online, true);
+  assert.strictEqual((await p.install('rogue')).installed, true);
+  assert.strictEqual(p.fileFor('/rogue/assets/a.js'), null, 'still served by the bot');
+  const again = createPacks({ dir, net, bundled, catalogUrl: '' });
+  assert.strictEqual(again.state('rogue').installed, true, 'remembered after a restart');
+  assert.strictEqual(again.uninstall('rogue').installed, false);
+  assert.strictEqual(p.state('daily').installed, true, 'built-in games are always there');
+});

@@ -14,6 +14,9 @@ play.armeniabot.com, because it shows that same library page from the bot.
   opens, so a game can be switched on or updated without a new app build; `src/ported.json` is the built-in copy).
   `src/preload.js` gives the page `window.armeniaNative`, and the library shows **Not available yet** on every game
   that isn't listed. Add a game only after it has been ported and tested in the app.
+  Three kinds of entry: `{ "builtin": true }` is always there (Daily, PVP Battles); `{ "builtin": true, "online": true }`
+  shows **INSTALL** but nothing downloads: it just adds the game to this PC's library, and it plays straight from the
+  bot (PokéRogue, Club Penguin, Infinite Fusion); a pack entry (below) downloads the game's files.
 - **Installing games (opt in, opt out):** a listed game with a download shows **INSTALL**. The app downloads its pack
   (a zip of the game's page folder, checked by size and sha256) to `%APPDATA%\armeniabot Activities\games\<id>\`, and
   from then on that game's files come from the PC (`src/local.js`, `serve()` in `src/main.js`); its `.html` pages and
