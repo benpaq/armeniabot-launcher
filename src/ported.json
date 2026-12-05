@@ -1,4 +1,13 @@
 {
   "about": "Built-in copy of packs.json (the live list is packs.json on the main branch of benpaq/armeniabot-launcher-releases). A game listed here can be opened in the app; every other game shows 'Not available yet'. Ids are the library's tile ids. Use { \"builtin\": true } for a game with nothing to download, or { version, prefix, url, size, sha256, title, rom } for a game pack (scripts/make-pack.js prints the entry).",
-  "games": {}
+  "games": {
+    "daily": {
+      "builtin": true,
+      "title": "Armeniamon Daily"
+    },
+    "battles": {
+      "builtin": true,
+      "title": "PVP Battles"
+    }
+  }
 }
