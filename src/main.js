@@ -15,6 +15,7 @@ const { SERVER, RELEASES_REPO, SETUP_FILE, SIGN_IN_HOSTS, CATALOG_URL, ROM_FOLDE
 const { createUpdater } = require('./updater');
 const { createPacks } = require('./packs');
 const { fileResponse, createRoms } = require('./local');
+const { createSettings } = require('./settings');
 
 const BUILD = (() => { try { return Number(require('./build.json').build) || 0; } catch { return 0; } })();
 const PORTED = (() => { try { return require('./ported.json'); } catch { return { games: {} }; } })();
@@ -25,7 +26,7 @@ app.setAppUserModelId('com.armeniabot.activities');
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 
 let win = null;
-let packs = null, roms = null;
+let packs = null, roms = null, settings = null;
 
 // The browser's name, as a plain Chrome's (Discord's sign-in page treats unknown browsers worse)
 app.userAgentFallback = app.userAgentFallback.replace(/ Electron\/\S+/, '').replace(/ armeniabot\S*\/\S+/gi, '');
@@ -83,6 +84,10 @@ function createWindow() {
   win.once('ready-to-show', () => win.show());
   win.on('close', saveState);
   win.on('closed', () => { win = null; });
+  // the library's FULL SCREEN button shows which it is
+  const told = () => { if (win && !win.isDestroyed()) win.webContents.send('native:fullscreen', win.isFullScreen()); };
+  win.on('enter-full-screen', told);
+  win.on('leave-full-screen', told);
 
   const wc = win.webContents;
   // the window only goes to the library and to Discord's sign-in; any other page opens in the browser
@@ -104,12 +109,13 @@ function createWindow() {
     if (isServer(url) || isSignIn(url)) offline(`${desc} (${code})`);
   });
   wc.on('render-process-gone', (e, d) => { if (d.reason !== 'clean-exit') offline(`The page stopped (${d.reason}).`); });
-  // keys of the app's own: F11 full screen, Ctrl+Shift+R reload, Ctrl+Shift+I the page's tools, Ctrl +/-/0 zoom
+  // keys of the app's own: F11 or Alt+Enter full screen, Ctrl+Shift+R reload, Ctrl+Shift+I the page's tools, Ctrl +/-/0 zoom
+  // (they work in a game too: the window sees them before the page does)
   wc.on('before-input-event', (e, input) => {
     if (input.type !== 'keyDown') return;
     const k = String(input.key || '').toLowerCase();
     const ctrl = input.control || input.meta;
-    if (k === 'f11') { win.setFullScreen(!win.isFullScreen()); e.preventDefault(); }
+    if (k === 'f11' || (input.alt && !ctrl && !input.shift && k === 'enter')) { if (!input.isAutoRepeat) win.setFullScreen(!win.isFullScreen()); e.preventDefault(); }
     else if (ctrl && input.shift && k === 'r') { wc.reloadIgnoringCache(); e.preventDefault(); }
     else if (ctrl && input.shift && k === 'i') { wc.toggleDevTools(); e.preventDefault(); }
     else if (ctrl && !input.shift && (k === '=' || k === '+')) { wc.setZoomLevel(Math.min(4, wc.getZoomLevel() + 0.5)); e.preventDefault(); }
@@ -150,9 +156,20 @@ function permissions() {
 
 ipcMain.on('native:info', e => {
   e.returnValue = { app: 'armeniabot Activities', version: app.getVersion(), build: BUILD, server: SERVER_ORIGIN,
-    games: packs ? packs.all() : {}, romFolder: roms ? roms.folder : '' };
+    games: packs ? packs.all() : {}, romFolder: roms ? roms.folder : '',
+    settings: settings ? settings.all() : {}, fullscreen: !!(win && !win.isDestroyed() && win.isFullScreen()) };
 });
 ipcMain.on('native:open', (e, url) => { if (fromLibrary(e)) openOutside(url); });
+// the app's settings (settings.js) and full screen, from the library's buttons
+ipcMain.handle('native:settings', (e, key, value) => {
+  if (!fromLibrary(e)) return null;
+  return key === undefined ? settings.all() : settings.set(String(key), value);
+});
+ipcMain.handle('native:fullscreen', (e, on) => {
+  if (!fromLibrary(e) || !win || win.isDestroyed()) return false;
+  win.setFullScreen(typeof on === 'boolean' ? on : !win.isFullScreen());
+  return win.isFullScreen();
+});
 ipcMain.handle('native:install', (e, id) => (fromLibrary(e) ? packs.install(String(id)) : null));
 ipcMain.handle('native:uninstall', (e, id) => (fromLibrary(e) ? packs.uninstall(String(id)) : null));
 // a file the player picked in the PC's own picker (any folder: they chose it), for the game that asked
@@ -187,6 +204,7 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(() => {
+  settings = createSettings(app.getPath('userData'), all => { if (win && !win.isDestroyed()) win.webContents.send('native:settings', all); });
   packs = createPacks({ dir: app.getPath('userData'), net, bundled: PORTED, catalogUrl: CATALOG_URL, onChange: sendGames });
   roms = createRoms(path.join(app.getPath('documents'), 'armeniabot Activities', ROM_FOLDER_NAME));
   serve();
@@ -194,7 +212,9 @@ app.whenReady().then(() => {
   createWindow();
   // the newest list of games ready in the app (packs.json); the page is told when it changes
   packs.refresh();
-  const updater = createUpdater({ app, dialog, net, getWindow: () => win, ownBuild: BUILD, repo: RELEASES_REPO, file: SETUP_FILE });
+  const updater = createUpdater({ app, dialog, net, getWindow: () => win, ownBuild: BUILD, repo: RELEASES_REPO, file: SETUP_FILE,
+    // benpaq 2026-12-05: "an option to disable a desktop shortcut upon each update"
+    setupArgs: () => (settings.get('desktopShortcut') ? [] : ['/MERGETASKS=!desktopicon']) });
   ipcMain.handle('native:update', e => (isServer(e.senderFrame && e.senderFrame.url) ? updater.check(true) : null));
   updater.start();
 });

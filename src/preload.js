@@ -14,6 +14,10 @@ if (info && location.origin === info.server) {
     for (const fn of listeners) { try { fn(); } catch { /* the page's own */ } }
   });
   const copy = o => JSON.parse(JSON.stringify(o || { ported: false }));
+  // the app's settings (settings.js) and whether the window is full screen; the page hears when either changes
+  let settings = info.settings || {}, full = !!info.fullscreen;
+  ipcRenderer.on('native:settings', (e, next) => { settings = next || {}; for (const fn of listeners) { try { fn(); } catch { /* the page's own */ } } });
+  ipcRenderer.on('native:fullscreen', (e, on) => { full = !!on; for (const fn of listeners) { try { fn(); } catch { /* the page's own */ } } });
   contextBridge.exposeInMainWorld('armeniaNative', {
     app: 'armeniabot Activities',
     version: info.version,
@@ -37,6 +41,16 @@ if (info && location.origin === info.server) {
       pick: accept => ipcRenderer.invoke('native:roms', 'pick', String(accept || ''))
     },
     openExternal: url => ipcRenderer.send('native:open', String(url || '')),
-    checkForUpdates: () => ipcRenderer.invoke('native:update')
+    checkForUpdates: () => ipcRenderer.invoke('native:update'),
+    // { showUnported, desktopShortcut } (build 8)
+    settings: {
+      get: () => JSON.parse(JSON.stringify(settings)),
+      set: (key, value) => ipcRenderer.invoke('native:settings', String(key), value).then(all => { if (all) settings = all; return all; })
+    },
+    // the window's full screen (F11 / Alt+Enter do the same): isOn(), toggle(on?) (build 8)
+    fullscreen: {
+      isOn: () => full,
+      toggle: on => ipcRenderer.invoke('native:fullscreen', typeof on === 'boolean' ? on : undefined)
+    }
   });
 }

@@ -25,7 +25,8 @@ play.armeniabot.com, because it shows that same library page from the bot.
   read it through `window.armeniaNative.roms` (`list()`, `read(name)`). ROMs never leave the PC, and packs never hold one.
 - **Links** to anywhere other than the library and Discord's sign-in open in the normal browser.
 - **No bot connection** shows a small offline page that tries again every 20 seconds.
-- **Keys:** F11 full screen, Ctrl+Shift+R reload, Ctrl+Shift+I developer tools, Ctrl + / - / 0 zoom.
+- **Keys:** F11 or Alt+Enter full screen (also the library's FULL SCREEN button), Ctrl+Shift+R reload, Ctrl+Shift+I developer tools, Ctrl + / - / 0 zoom.
+- **Settings** (build 8, `src/settings.js`, `%APPDATA%\armeniabot Activities\settings.json`), from the library's SETTINGS button: show or hide the games that aren't in the app yet, and whether updates put the desktop shortcut back (off = the updater runs the installer with `/MERGETASKS=!desktopicon`).
 
 ## Releases and updates
 

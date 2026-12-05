@@ -1,0 +1,35 @@
+'use strict';
+// The app's own settings (benpaq 2026-12-05), kept in %APPDATA%\armeniabot Activities\settings.json so updates keep them.
+//   showUnported     the games that aren't in the app yet stay in the library, marked "Not available yet" (off: hidden)
+//   desktopShortcut  an update puts the desktop shortcut back (off: updates leave the desktop alone, updater.js)
+const fs = require('fs');
+const path = require('path');
+
+const DEFAULTS = Object.freeze({ showUnported: true, desktopShortcut: true });
+
+function clean(o) {
+  const out = { ...DEFAULTS };
+  for (const k of Object.keys(DEFAULTS)) if (o && typeof o[k] === typeof DEFAULTS[k]) out[k] = o[k];
+  return out;
+}
+
+function createSettings(dir, onChange = () => {}) {
+  const file = path.join(dir, 'settings.json');
+  let cur;
+  try { cur = clean(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch { cur = { ...DEFAULTS }; }
+  return {
+    all: () => ({ ...cur }),
+    get: k => cur[k],
+    // only the known keys, and only their own type; gives back every setting
+    set(k, v) {
+      if (!(k in DEFAULTS) || typeof v !== typeof DEFAULTS[k]) return { ...cur };
+      if (cur[k] === v) return { ...cur };
+      cur = { ...cur, [k]: v };
+      try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file + '.part', JSON.stringify(cur, null, 2)); fs.renameSync(file + '.part', file); } catch { /* kept for this run */ }
+      try { onChange({ ...cur }); } catch { /* fine */ }
+      return { ...cur };
+    }
+  };
+}
+
+module.exports = { createSettings, DEFAULTS };

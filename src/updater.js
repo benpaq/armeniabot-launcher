@@ -10,6 +10,11 @@ const { spawn } = require('child_process');
 
 const SILENT = ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS'];
 const EVERY = 6 * 60 * 60 * 1000;
+// the installer's switches: SILENT plus the app's own (settings.js: /MERGETASKS=!desktopicon = no desktop shortcut this time;
+// Inno Setup otherwise ticks the shortcut again from the last install, so one deleted by hand came back with every update)
+function installArgs(extra) {
+  return [...SILENT, ...(Array.isArray(extra) ? extra.filter(a => /^\/MERGETASKS=[!a-z,]+$/i.test(String(a))) : [])];
+}
 
 // "build-42" -> 42 (anything else: 0)
 function tagBuild(tag) {
@@ -32,7 +37,7 @@ function looksRight(buf, size) {
   return Buffer.isBuffer(buf) && buf.length === size && buf.length > 2 && buf[0] === 0x4d && buf[1] === 0x5a;
 }
 
-function createUpdater({ app, dialog, net, getWindow, ownBuild, repo, file, log = console }) {
+function createUpdater({ app, dialog, net, getWindow, ownBuild, repo, file, setupArgs = () => [], log = console }) {
   let busy = false, skipped = 0, timer = null;
 
   async function latest() {
@@ -51,7 +56,7 @@ function createUpdater({ app, dialog, net, getWindow, ownBuild, repo, file, log 
     if (!looksRight(buf, offer.size)) throw new Error('The download was not complete. Try again later.');
     const out = path.join(os.tmpdir(), `armeniabot-Activities-Setup-build-${offer.build}.exe`);
     fs.writeFileSync(out, buf);
-    spawn(out, SILENT, { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+    spawn(out, installArgs(setupArgs()), { detached: true, stdio: 'ignore', windowsHide: false }).unref();
     app.quit();
   }
 
@@ -94,4 +99,4 @@ function createUpdater({ app, dialog, net, getWindow, ownBuild, repo, file, log 
   return { check, start, stop: () => clearInterval(timer) };
 }
 
-module.exports = { createUpdater, tagBuild, pick, looksRight, SILENT };
+module.exports = { createUpdater, tagBuild, pick, looksRight, installArgs, SILENT };
