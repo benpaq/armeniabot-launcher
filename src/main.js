@@ -16,6 +16,7 @@ const { createUpdater } = require('./updater');
 const { createPacks } = require('./packs');
 const { fileResponse, createRoms } = require('./local');
 const { createSettings } = require('./settings');
+const { createPresence } = require('./presence');
 
 const BUILD = (() => { try { return Number(require('./build.json').build) || 0; } catch { return 0; } })();
 const PORTED = (() => { try { return require('./ported.json'); } catch { return { games: {} }; } })();
@@ -26,7 +27,7 @@ app.setAppUserModelId('com.armeniabot.activities');
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 
 let win = null;
-let packs = null, roms = null, settings = null;
+let packs = null, roms = null, settings = null, presence = null;
 
 // The browser's name, as a plain Chrome's (Discord's sign-in page treats unknown browsers worse)
 app.userAgentFallback = app.userAgentFallback.replace(/ Electron\/\S+/, '').replace(/ armeniabot\S*\/\S+/gi, '');
@@ -165,6 +166,22 @@ ipcMain.handle('native:settings', (e, key, value) => {
   if (!fromLibrary(e)) return null;
   return key === undefined ? settings.all() : settings.set(String(key), value);
 });
+// what the library has open, for Discord's rich presence (presence.js): { id, title, details, state, image, icon }
+const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+ipcMain.on('native:presence', (e, g) => {
+  if (!fromLibrary(e) || !presence) return;
+  if (!g || typeof g !== 'object') return presence.setGame(null);
+  presence.setGame({ id: str(g.id, 40), title: str(g.title, 128), details: str(g.details, 200), state: str(g.state, 200), image: str(g.image, 300), icon: str(g.icon, 300) });
+});
+// the bot's Discord application id (its /api/config, the same one the library signs in with)
+let clientIdAsk = null;
+function clientId() {
+  if (!clientIdAsk) {
+    clientIdAsk = net.fetch(SERVER + '/api/config').then(r => (r.ok ? r.json() : {})).then(c => String((c && c.clientId) || ''))
+      .catch(() => '').then(id => { if (!id) clientIdAsk = null; return id; });
+  }
+  return clientIdAsk;
+}
 ipcMain.handle('native:fullscreen', (e, on) => {
   if (!fromLibrary(e) || !win || win.isDestroyed()) return false;
   win.setFullScreen(typeof on === 'boolean' ? on : !win.isFullScreen());
@@ -204,7 +221,12 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(() => {
-  settings = createSettings(app.getPath('userData'), all => { if (win && !win.isDestroyed()) win.webContents.send('native:settings', all); });
+  settings = createSettings(app.getPath('userData'), all => {
+    if (win && !win.isDestroyed()) win.webContents.send('native:settings', all);
+    if (presence) presence.refresh();
+  });
+  presence = createPresence({ getClientId: clientId, enabled: () => !!settings.get('richPresence'), server: SERVER_ORIGIN });
+  presence.start();
   packs = createPacks({ dir: app.getPath('userData'), net, bundled: PORTED, catalogUrl: CATALOG_URL, onChange: sendGames });
   roms = createRoms(path.join(app.getPath('documents'), 'armeniabot Activities', ROM_FOLDER_NAME));
   serve();
@@ -220,3 +242,4 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => app.quit());
+app.on('before-quit', () => { if (presence) presence.stop(); });

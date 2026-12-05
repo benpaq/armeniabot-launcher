@@ -2,10 +2,11 @@
 // The app's own settings (benpaq 2026-12-05), kept in %APPDATA%\armeniabot Activities\settings.json so updates keep them.
 //   showUnported     the games that aren't in the app yet stay in the library, marked "Not available yet" (off: hidden)
 //   desktopShortcut  an update puts the desktop shortcut back (off: updates leave the desktop alone, updater.js)
+//   richPresence     Discord shows what you're playing in the app (presence.js)
 const fs = require('fs');
 const path = require('path');
 
-const DEFAULTS = Object.freeze({ showUnported: true, desktopShortcut: true });
+const DEFAULTS = Object.freeze({ showUnported: true, desktopShortcut: true, richPresence: true });
 
 function clean(o) {
   const out = { ...DEFAULTS };

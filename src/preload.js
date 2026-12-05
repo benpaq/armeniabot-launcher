@@ -42,11 +42,14 @@ if (info && location.origin === info.server) {
     },
     openExternal: url => ipcRenderer.send('native:open', String(url || '')),
     checkForUpdates: () => ipcRenderer.invoke('native:update'),
-    // { showUnported, desktopShortcut } (build 8)
+    // { showUnported, desktopShortcut } (build 8), richPresence (build 9)
     settings: {
       get: () => JSON.parse(JSON.stringify(settings)),
       set: (key, value) => ipcRenderer.invoke('native:settings', String(key), value).then(all => { if (all) settings = all; return all; })
     },
+    // Discord rich presence (build 9): what's open now, { id, title, details, state, image, icon } or null; the app
+    // shows it only while the richPresence setting is on
+    presence: g => ipcRenderer.send('native:presence', g && typeof g === 'object' ? JSON.parse(JSON.stringify(g)) : null),
     // the window's full screen (F11 / Alt+Enter do the same): isOn(), toggle(on?) (build 8)
     fullscreen: {
       isOn: () => full,
