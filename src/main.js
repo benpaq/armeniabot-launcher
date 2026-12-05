@@ -72,7 +72,10 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
-      backgroundThrottling: false        // games keep their pace when the window is behind another
+      backgroundThrottling: false,       // games keep their pace when the window is behind another
+      // no alert()/confirm() boxes, the same as inside Discord (its frame doesn't allow them either), so the games
+      // behave as they do there (Procedural Crystal's engine warned "made for version 11.5 of LOVE" in one)
+      disableDialogs: true
     }
   });
   if (st.max) win.maximize();
