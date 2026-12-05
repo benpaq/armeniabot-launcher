@@ -31,6 +31,9 @@ play.armeniabot.com, because it shows that same library page from the bot.
 
 ## Releases and updates
 
+The update offer, its download progress, "you have the newest version" and update errors show in the app's own small window (`src/updatewin.js`, `src/update.html`, `src/update-preload.js`, build 12) in the library's look, not Windows message boxes. The release text (the commit message) is shown as "What's new" without its attribution lines.
+
+
 - Every push to `main` builds the installer on GitHub's Windows machines (`.github/workflows/build.yml`): Electron app
   folder, then an Inno Setup per-user installer (no admin prompt, `%LOCALAPPDATA%\Programs\armeniabot Activities`).
 - This repo is private, so the installer is published as release `build-<run number>` of the public releases-only repo

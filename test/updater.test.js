@@ -45,3 +45,16 @@ test('asks before installing, and says when it is up to date', async () => {
   assert.strictEqual((await make(release('build-5'), 0).check(true)).state, 'current');
   assert.match(asked.pop(), /newest version/);
 });
+
+test('the app\'s own update window: asked instead of the message box, notes without attribution lines', async () => {
+  const { createUpdater } = require('../src/updater');
+  const { noteLines } = require('../src/updatewin');
+  assert.deepStrictEqual(noteLines('Full screen button\n\n- Settings\nCo-Authored-By: Claude <x@y>\nClaude-Session: https://claude.ai/code/x\nhttps://example.com/a'), ['Full screen button', 'Settings']);
+  const seen = [];
+  const ui = { ask: async (o, own) => { seen.push(['ask', o.build, own]); return false; }, info: async (k, t) => { seen.push(['info', k, t]); }, progress() {}, close() {} };
+  const make = rel => createUpdater({ app: { quit() {} }, dialog: { showMessageBox: async () => { throw new Error('no message boxes'); } },
+    net: { fetch: async () => ({ ok: true, status: 200, json: async () => rel }) }, getWindow: () => null, ownBuild: 5, repo: 'x/y', file: FILE, ui, log: { error() {} } });
+  assert.strictEqual((await make(release('build-7')).check(true)).state, 'later');
+  assert.strictEqual((await make(release('build-5')).check(true)).state, 'current');
+  assert.deepStrictEqual(seen, [['ask', 7, 5], ['info', 'info', 'You have the newest version']]);
+});

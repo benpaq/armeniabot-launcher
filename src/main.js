@@ -17,6 +17,7 @@ const { createPacks } = require('./packs');
 const { fileResponse, createRoms } = require('./local');
 const { createSettings } = require('./settings');
 const { createPresence } = require('./presence');
+const { createUpdateWindow } = require('./updatewin');
 
 const BUILD = (() => { try { return Number(require('./build.json').build) || 0; } catch { return 0; } })();
 const PORTED = (() => { try { return require('./ported.json'); } catch { return { games: {} }; } })();
@@ -248,7 +249,9 @@ app.whenReady().then(() => {
   packs.refresh();
   const updater = createUpdater({ app, dialog, net, getWindow: () => win, ownBuild: BUILD, repo: RELEASES_REPO, file: SETUP_FILE,
     // benpaq 2026-12-05: "an option to disable a desktop shortcut upon each update"
-    setupArgs: () => (settings.get('desktopShortcut') ? [] : ['/MERGETASKS=!desktopicon']) });
+    setupArgs: () => (settings.get('desktopShortcut') ? [] : ['/MERGETASKS=!desktopicon']),
+    // benpaq 2026-12-05: "make the update pop-up a little bit less ugly and Windows-y" (updatewin.js)
+    ui: createUpdateWindow({ getParent: () => win, icon: path.join(__dirname, 'icon.png') }) });
   ipcMain.handle('native:update', e => (isServer(e.senderFrame && e.senderFrame.url) ? updater.check(true) : null));
   updater.start();
 });

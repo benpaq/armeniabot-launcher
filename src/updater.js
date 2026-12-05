@@ -37,7 +37,8 @@ function looksRight(buf, size) {
   return Buffer.isBuffer(buf) && buf.length === size && buf.length > 2 && buf[0] === 0x4d && buf[1] === 0x5a;
 }
 
-function createUpdater({ app, dialog, net, getWindow, ownBuild, repo, file, setupArgs = () => [], log = console }) {
+// ui (updatewin.js, build 12): the app's own update window; without it, Windows' message boxes (dialog) as before
+function createUpdater({ app, dialog, net, getWindow, ownBuild, repo, file, setupArgs = () => [], ui = null, log = console }) {
   let busy = false, skipped = 0, timer = null;
 
   async function latest() {
@@ -52,10 +53,23 @@ function createUpdater({ app, dialog, net, getWindow, ownBuild, repo, file, setu
   async function install(offer) {
     const r = await net.fetch(offer.url, { headers: { 'User-Agent': 'armeniabot-activities-updater' } });
     if (!r.ok) throw new Error(`Download failed (${r.status})`);
-    const buf = Buffer.from(await r.arrayBuffer());
+    let buf;
+    if (ui && r.body && typeof r.body.getReader === 'function') {   // a piece at a time, so the window can show how far
+      const reader = r.body.getReader(), parts = [];
+      let got = 0, shown = -1;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parts.push(Buffer.from(value)); got += value.length;
+        const pct = Math.min(1, got / offer.size);
+        if (Math.floor(pct * 50) !== shown) { shown = Math.floor(pct * 50); ui.progress(pct, offer.build); }
+      }
+      buf = Buffer.concat(parts);
+    } else buf = Buffer.from(await r.arrayBuffer());
     if (!looksRight(buf, offer.size)) throw new Error('The download was not complete. Try again later.');
     const out = path.join(os.tmpdir(), `armeniabot-Activities-Setup-build-${offer.build}.exe`);
     fs.writeFileSync(out, buf);
+    if (ui) ui.progress(null, offer.build);
     spawn(out, installArgs(setupArgs()), { detached: true, stdio: 'ignore', windowsHide: false }).unref();
     app.quit();
   }
@@ -66,26 +80,36 @@ function createUpdater({ app, dialog, net, getWindow, ownBuild, repo, file, setu
     if (process.platform !== 'win32' && !asked) return { state: 'skipped' };
     if (!ownBuild && !asked) return { state: 'dev' };     // a build made by hand (npm start): no updates
     busy = true;
+    let chose = false;   // (the person said install: a failure after that is always told)
     try {
       const offer = pick(await latest(), ownBuild, file);
       if (!offer) {
-        if (asked) await dialog.showMessageBox(getWindow(), { type: 'info', title: 'armeniabot Activities', message: 'You have the newest version.', detail: `Build ${ownBuild || 'dev'}` });
+        if (asked && ui) await ui.info('info', 'You have the newest version', `Build ${ownBuild || 'dev'}.`);
+        else if (asked) await dialog.showMessageBox(getWindow(), { type: 'info', title: 'armeniabot Activities', message: 'You have the newest version.', detail: `Build ${ownBuild || 'dev'}` });
         return { state: 'current' };
       }
       if (!asked && skipped === offer.build) return { state: 'skipped', build: offer.build };
-      const notes = offer.notes ? `\n\nWhat's new:\n${offer.notes.slice(0, 900)}` : '';
-      const { response } = await dialog.showMessageBox(getWindow(), {
-        type: 'info', title: 'Update ready', buttons: ['Install and restart', 'Later'], defaultId: 0, cancelId: 1, noLink: true,
-        message: `armeniabot Activities build ${offer.build} is out.`,
-        detail: `You have build ${ownBuild || 'dev'}. It takes a few seconds and the app opens again by itself.${notes}`
-      });
-      if (response !== 0) { skipped = offer.build; return { state: 'later', build: offer.build }; }
+      let yes;
+      if (ui) yes = await ui.ask(offer, ownBuild);
+      else {
+        const notes = offer.notes ? `\n\nWhat's new:\n${offer.notes.slice(0, 900)}` : '';
+        const { response } = await dialog.showMessageBox(getWindow(), {
+          type: 'info', title: 'Update ready', buttons: ['Install and restart', 'Later'], defaultId: 0, cancelId: 1, noLink: true,
+          message: `armeniabot Activities build ${offer.build} is out.`,
+          detail: `You have build ${ownBuild || 'dev'}. It takes a few seconds and the app opens again by itself.${notes}`
+        });
+        yes = response === 0;
+      }
+      if (!yes) { skipped = offer.build; return { state: 'later', build: offer.build }; }
+      chose = true;
       if (process.platform !== 'win32') return { state: 'not-windows', build: offer.build };
       await install(offer);
       return { state: 'installing', build: offer.build };
     } catch (err) {
       log.error('[update]', err.message);
-      if (asked) await dialog.showMessageBox(getWindow(), { type: 'warning', title: 'armeniabot Activities', message: 'Could not check for updates.', detail: err.message });
+      if ((asked || chose) && ui) await ui.info('warn', chose ? 'The update didn\'t install' : 'Couldn\'t check for updates', err.message);
+      else if (asked) await dialog.showMessageBox(getWindow(), { type: 'warning', title: 'armeniabot Activities', message: 'Could not check for updates.', detail: err.message });
+      else if (ui) ui.close();
       return { state: 'error', error: err.message };
     } finally {
       busy = false;
