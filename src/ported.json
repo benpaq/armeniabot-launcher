@@ -41,6 +41,54 @@
       "online": true,
       "title": "Procedural Crystal",
       "rom": true
+    },
+    "boundless": {
+      "builtin": true,
+      "online": true,
+      "title": "Pokémon Boundless",
+      "rom": true
+    },
+    "creator": {
+      "builtin": true,
+      "online": true,
+      "title": "Custom Emerald",
+      "rom": true
+    },
+    "quest64": {
+      "builtin": true,
+      "online": true,
+      "title": "Quest 64",
+      "rom": true
+    },
+    "belthasar": {
+      "builtin": true,
+      "online": true,
+      "title": "Chrono Trigger",
+      "rom": true
+    },
+    "kh": {
+      "builtin": true,
+      "online": true,
+      "title": "Kingdom Hearts 358/2 Days",
+      "rom": true
+    },
+    "nook": {
+      "builtin": true,
+      "online": true,
+      "title": "Animal Crossing",
+      "rom": true
+    },
+    "sims2": {
+      "builtin": true,
+      "online": true,
+      "title": "The Sims 2",
+      "rom": true
+    },
+    "kart": {
+      "builtin": true,
+      "online": true,
+      "title": "Mario Kart Double Dash",
+      "rom": true
     }
   }
 }
