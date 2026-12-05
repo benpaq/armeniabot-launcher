@@ -1,0 +1,17 @@
+# Does an update with the desktop shortcut setting off still make a shortcut? (benpaq 2026-12-05)
+name: Desktop shortcut test
+on:
+  push:
+    branches: [shortcut-test]
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the newest installer
+        shell: pwsh
+        run: Invoke-WebRequest https://github.com/benpaq/armeniabot-launcher-releases/releases/latest/download/armeniabot-Activities-Setup.exe -OutFile "$env:RUNNER_TEMP\setup.exe"
+      - name: Run the test
+        shell: pwsh
+        run: node scripts/shortcut-test.js "$env:RUNNER_TEMP\setup.exe"
