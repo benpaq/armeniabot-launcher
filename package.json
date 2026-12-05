@@ -1,0 +1,37 @@
+{
+  "name": "armeniabot-activities",
+  "productName": "armeniabot Activities",
+  "version": "1.0.0",
+  "description": "armeniabot Activities for Windows: the same game library as the Discord Activity and play.armeniabot.com, as an app.",
+  "author": "armeniabot",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "build:dir": "electron-builder --win dir --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.armeniabot.activities",
+    "productName": "armeniabot Activities",
+    "executableName": "armeniabot Activities",
+    "directories": { "output": "dist" },
+    "files": [ "src/**/*", "package.json" ],
+    "asar": true,
+    "win": {
+      "target": [ { "target": "dir", "arch": [ "x64" ] } ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": true
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true
+    }
+  }
+}

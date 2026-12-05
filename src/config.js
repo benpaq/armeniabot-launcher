@@ -1,0 +1,16 @@
+'use strict';
+// Where the app looks for things. Everything here can be changed for a test with an environment variable.
+
+// The library itself: the bot's own page. The app shows this same page, so the web library, the Discord
+// Activity and the app are one piece of code (benpaq 2026-12-05: every update goes to both).
+const SERVER = (process.env.ARMENIABOT_SERVER || 'https://play.armeniabot.com').replace(/\/+$/, '');
+
+// New builds of the app: GitHub releases of the public releases-only repo (the source repo is private).
+const RELEASES_REPO = process.env.ARMENIABOT_RELEASES_REPO || 'benpaq/armeniabot-launcher-releases';
+const SETUP_FILE = 'armeniabot-Activities-Setup.exe';
+
+// Pages the window itself may go to: the library, and Discord's sign-in (and its captcha).
+// Every other link opens in the computer's own browser.
+const SIGN_IN_HOSTS = [/^discord\.com$/, /^(.+\.)?discord\.com$/, /^(.+\.)?discordapp\.com$/, /^(.+\.)?hcaptcha\.com$/];
+
+module.exports = { SERVER, RELEASES_REPO, SETUP_FILE, SIGN_IN_HOSTS };

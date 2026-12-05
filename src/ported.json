@@ -1,0 +1,4 @@
+{
+  "about": "The games ready in the PC app. A game listed here can be opened in the app; every other game shows 'Not available yet'. Ids are the library's tile ids (daily, battles, crystal, kart, quest64, ...). Add a game only once it has been ported and tested in the app.",
+  "games": {}
+}

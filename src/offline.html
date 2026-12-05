@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+  <title>armeniabot Activities</title>
+  <style>
+    /* the same look as the library's loading screen (web/index.html on the bot) */
+    html, body { margin: 0; height: 100%; }
+    body { display: grid; place-items: center; background: radial-gradient(ellipse 70% 60% at 50% 45%, #182439 0%, #101722 70%, #0b1018 100%);
+      font-family: 'Figtree', 'Segoe UI', system-ui, sans-serif; color: #e6ebf2; }
+    .card { display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 24px; text-align: center; }
+    .icon { width: 96px; height: 96px; }
+    .word { font-size: 64px; line-height: 1; font-weight: 800; letter-spacing: -.02em; color: #fff; }
+    .rule { width: 260px; height: 3px; border-radius: 3px; background: #46c46e; }
+    .tag { font-size: 15px; font-weight: 700; letter-spacing: .4em; padding-left: .4em; color: #8b98ad; }
+    p { margin: 6px 0 0; max-width: 440px; font-size: 15px; line-height: 1.5; color: #aab4c4; }
+    small { color: #5d6a80; font-size: 12px; }
+    button { margin-top: 6px; height: 44px; padding: 0 28px; border: 0; border-radius: 4px; background: #46c46e; color: #0b1018;
+      font: 800 15px/1 inherit; letter-spacing: .04em; cursor: pointer; }
+    button:hover { background: #5ad682; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <img class="icon" src="icon.png" alt="">
+    <div class="word">armeniabot</div>
+    <div class="rule"></div>
+    <div class="tag">ACTIVITIES</div>
+    <p>Can't reach the library right now. Check your internet connection, or the bot may be restarting.</p>
+    <button id="retry" type="button">TRY AGAIN</button>
+    <small id="why"></small>
+  </div>
+  <script>
+    const q = new URLSearchParams(location.search);
+    document.getElementById('why').textContent = q.get('why') || '';
+    const go = () => { location.href = q.get('to') || 'https://play.armeniabot.com/'; };
+    document.getElementById('retry').onclick = go;
+    // try again by itself every 20 seconds
+    setTimeout(go, 20000);
+  </script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const { tagBuild, pick, looksRight } = require('../src/updater');
+
+const FILE = 'armeniabot-Activities-Setup.exe';
+const release = (tag, extra = {}) => ({
+  tag_name: tag, body: 'New things', draft: false, prerelease: false,
+  assets: [{ name: FILE, size: 1234, browser_download_url: 'https://github.com/x/y/releases/download/' + tag + '/' + FILE }], ...extra
+});
+
+test('reads build numbers from tags', () => {
+  assert.strictEqual(tagBuild('build-42'), 42);
+  assert.strictEqual(tagBuild('v1.0'), 0);
+  assert.strictEqual(tagBuild(null), 0);
+});
+
+test('offers only a newer build that has the installer', () => {
+  assert.strictEqual(pick(release('build-5'), 5, FILE), null, 'same build');
+  assert.strictEqual(pick(release('build-4'), 5, FILE), null, 'older build');
+  assert.deepStrictEqual(pick(release('build-6'), 5, FILE), { build: 6, notes: 'New things', url: release('build-6').assets[0].browser_download_url, size: 1234 });
+  assert.strictEqual(pick(release('build-6', { assets: [] }), 5, FILE), null, 'no installer');
+  assert.strictEqual(pick(release('build-6', { draft: true }), 5, FILE), null, 'draft');
+  assert.strictEqual(pick(release('build-6', { prerelease: true }), 5, FILE), null, 'pre-release');
+  assert.strictEqual(pick(null, 5, FILE), null, 'no release yet');
+});
+
+test('a download must be whole and a Windows program', () => {
+  const good = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(8)]);
+  assert.ok(looksRight(good, 10));
+  assert.ok(!looksRight(good, 11), 'cut short');
+  assert.ok(!looksRight(Buffer.from('<html>....'), 10), 'an error page');
+});
+
+test('asks before installing, and says when it is up to date', async () => {
+  const { createUpdater } = require('../src/updater');
+  const asked = [];
+  const make = (rel, answer) => createUpdater({
+    app: { quit() { throw new Error('should not quit'); } },
+    dialog: { showMessageBox: async (w, o) => { asked.push(o.message); return { response: answer }; } },
+    net: { fetch: async () => ({ ok: true, status: 200, json: async () => rel }) },
+    getWindow: () => null, ownBuild: 5, repo: 'x/y', file: FILE, log: { error() {} }
+  });
+  assert.strictEqual((await make(release('build-7'), 1).check(true)).state, 'later');
+  assert.match(asked.pop(), /build 7 is out/);
+  assert.strictEqual((await make(release('build-5'), 0).check(true)).state, 'current');
+  assert.match(asked.pop(), /newest version/);
+});
