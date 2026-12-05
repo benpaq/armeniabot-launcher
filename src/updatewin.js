@@ -54,6 +54,13 @@ function createUpdateWindow({ getParent, icon }) {
   // (forgotten at once, so a window asked for right after is a new one)
   function close() { const w = win; win = null; if (w && !w.isDestroyed()) w.close(); }
 
+  // the page says how tall its card is: the window grows or shrinks to it (and stays in the middle of the app)
+  ipcMain.on('upd:fit', (e, h) => {
+    if (!win || e.sender !== win.webContents || win.isDestroyed()) return;
+    const height = Math.max(160, Math.min(600, Math.round(h)));
+    const [x, y] = win.getPosition(), [, hh] = win.getSize();
+    if (Math.abs(hh - height) > 2) win.setBounds({ x, y: Math.round(y + (hh - height) / 2), width: 460, height });
+  });
   ipcMain.on('upd:answer', (e, a) => {
     if (!win || e.sender !== win.webContents) return;
     if (waiting) { const w = waiting; waiting = null; w(a); return; }
@@ -75,6 +82,15 @@ function createUpdateWindow({ getParent, icon }) {
     progress(p, build) {
       return show({ kind: 'busy', kicker: 'Updating', title: `Getting build ${build}`,
         sub: typeof p === 'number' ? `Downloading… ${Math.round(p * 100)}%` : 'Starting the installer…', progress: p }, 176);
+    },
+    // "What's new" after an update (changelog.js): { from, to, changes: [{ build, items }] }
+    changes(w) {
+      const many = w.changes.length > 1;
+      const groups = w.changes.map(c => ({ title: many ? `Build ${c.build}` : "What's new", items: c.items }));
+      const lines = w.changes.reduce((n, c) => n + c.items.length + (many ? 1 : 0), 0);
+      return show({ kind: 'changes', kicker: 'Updated', title: `You're on build ${w.to}`,
+        sub: many ? `Here's everything since build ${w.from}.` : `Here's what changed since build ${w.from}.`, groups, go: 'GOT IT' },
+      Math.min(560, 236 + lines * 24));
     },
     info(kind, title, text) {
       return show({ kind: kind === 'warn' ? 'warn' : 'info', kicker: kind === 'warn' ? 'Update' : 'Up to date', title, sub: text || '', no: 'OK' }, 196);

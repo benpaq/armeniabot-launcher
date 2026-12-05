@@ -26,6 +26,14 @@
       color: #c9d2e0; max-height: 132px; overflow: auto; -webkit-app-region: no-drag; -webkit-user-select: text; user-select: text; }
     .notes b { display: block; margin-bottom: 4px; font-size: 11px; font-weight: 800; letter-spacing: .12em; color: #8f9bb0; text-transform: uppercase; }
     .notes ul { margin: 0; padding-left: 18px; }
+    .notes ul + b { margin-top: 10px; }
+    .notes::-webkit-scrollbar { width: 8px; }
+    .notes::-webkit-scrollbar-track { background: transparent; }
+    .notes::-webkit-scrollbar-thumb { background: #33415f; border-radius: 99px; border: 2px solid #1a2233; }
+    .notes::-webkit-scrollbar-button { display: none; height: 0; }
+    .card.measure { position: relative; inset: auto; height: auto; }
+    .card.measure .notes { max-height: none; }
+    .changes .notes { max-height: none; flex: 1 1 auto; min-height: 0; }
     .notes li + li { margin-top: 3px; }
     .grow { flex: 1; }
     .bar { margin-top: 16px; height: 8px; border-radius: 99px; background: #233047; overflow: hidden; }
@@ -53,7 +61,7 @@
       <div><div class="kicker" id="kicker">Update ready</div><h1 id="title">armeniabot Activities</h1></div>
     </div>
     <p class="sub" id="sub"></p>
-    <div class="notes" id="notes" hidden><b>What's new</b><ul id="list"></ul></div>
+    <div class="notes" id="notes" hidden></div>
     <div class="grow"></div>
     <div class="bar" id="bar" hidden><i id="fill"></i></div>
     <div class="btns">
@@ -75,9 +83,18 @@
       $('kicker').textContent = v.kicker || '';
       $('title').textContent = v.title || 'armeniabot Activities';
       $('sub').textContent = v.sub || '';
-      const notes = (v.notes || []).filter(Boolean);
-      $('notes').hidden = !notes.length;
-      $('list').replaceChildren(...notes.map(n => Object.assign(document.createElement('li'), { textContent: n })));
+      document.body.classList.toggle('changes', v.kind === 'changes');
+      // notes: one list under "What's new"; groups: [{ title, items }] (the changelog, one list per build)
+      const groups = v.groups || ((v.notes || []).filter(Boolean).length ? [{ title: "What's new", items: v.notes.filter(Boolean) }] : []);
+      $('notes').hidden = !groups.length;
+      const kids = [];
+      for (const g of groups) {
+        kids.push(Object.assign(document.createElement('b'), { textContent: g.title }));
+        const ul = document.createElement('ul');
+        for (const n of g.items) ul.append(Object.assign(document.createElement('li'), { textContent: n }));
+        kids.push(ul);
+      }
+      $('notes').replaceChildren(...kids);
       $('go').hidden = !v.go; $('go').textContent = v.go || '';
       $('no').hidden = !v.no; $('no').textContent = v.no || '';
       $('x').hidden = v.kind === 'busy';
@@ -85,7 +102,13 @@
       $('bar').hidden = v.kind !== 'busy';
       $('bar').classList.toggle('wait', !(typeof p === 'number'));
       $('fill').style.width = typeof p === 'number' ? `${Math.round(p * 100)}%` : '';
-      (v.go ? $('go') : v.no ? $('no') : $('x')).focus();
+      $('go').focus(); if (!v.go) (v.no ? $('no') : $('x')).focus();
+      // the window fits what's in it (updatewin.js keeps it between its smallest and largest)
+      const card = document.querySelector('.card');
+      card.classList.add('measure');
+      const need = Math.ceil(card.getBoundingClientRect().height);
+      card.classList.remove('measure');
+      if (window.upd.fit) window.upd.fit(need);
     }
     if (window.upd) window.upd.on(show);
   </script>

@@ -4,5 +4,6 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('upd', {
   on: fn => ipcRenderer.on('upd:show', (e, view) => { try { fn(view); } catch { /* the page's own */ } }),
-  answer: a => ipcRenderer.send('upd:answer', String(a))
+  answer: a => ipcRenderer.send('upd:answer', String(a)),
+  fit: h => ipcRenderer.send('upd:fit', Number(h) || 0)
 });

@@ -1,0 +1,15 @@
+{
+  "about": "What each build of the app brought, in plain words. Shown once after an update (changelog.js): every build newer than the one this PC had. Add the next build's entry here with its changes.",
+  "builds": {
+    "13": ["What's new: after an update, the app shows what changed since the build you had (this window)."],
+    "12": ["A nicer update window in the library's look, with a progress bar while it downloads."],
+    "11": ["Discord rich presence works now: build 10 asked the bot for its Discord app at the wrong address.", "SETTINGS says whether the app is connected to Discord."],
+    "10": ["Discord rich presence: your status shows the game you're playing, how long you've played, and its cover. You can turn it off in SETTINGS."],
+    "8": ["FULL SCREEN button, plus F11 and Alt+Enter, which work inside games too.", "SETTINGS: hide the games that aren't in the app yet.", "SETTINGS: stop updates from putting the desktop shortcut back."],
+    "7": ["Mario Kart 64, Pokémon Platinum and Procedural Crystal are in the app.", "When a game asks for a ROM, the app offers the ones in your ROMs folder."],
+    "6": ["PokéRogue, Club Penguin and Infinite Fusion are in the app. INSTALL adds them, and they play straight from the bot."],
+    "5": ["Armeniamon Daily and PVP Battles are ready in the app."],
+    "4": ["No more pop-up warning boxes from the games, the same as inside Discord."],
+    "3": ["Install and uninstall games one by one.", "A ROMs folder for the games that need one."]
+  }
+}
