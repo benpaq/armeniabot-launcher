@@ -42,7 +42,8 @@ test('activity: the game, what is happening in it, time played, cover; nothing t
 
 test('talks to Discord: handshake with the app id, shows the game, clears it when the setting goes off', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'abrpc-'));
-  const sockFile = path.join(dir, 'discord-ipc-0');
+  // (Windows: a named pipe, like Discord's own; elsewhere a socket file)
+  const sockFile = process.platform === 'win32' ? `\\\\?\\pipe\\abrpc-test-${process.pid}-${Date.now()}` : path.join(dir, 'discord-ipc-0');
   const { srv, got } = await fakeDiscord(sockFile);
   let on = true;
   const p = createPresence({ getClientId: async () => '123456789012345678', enabled: () => on, server: 'https://play.armeniabot.com', paths: () => [path.join(dir, 'nope'), sockFile], log: { warn() {} } });
