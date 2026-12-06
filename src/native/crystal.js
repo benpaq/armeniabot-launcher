@@ -417,7 +417,8 @@ function createCrystal(opts) {
       if (!/^(gba|legacy|latest)$/.test(kind || '') || !/^[a-z0-9_]+$/.test(key || '') || typeof to !== 'string') return;
       const root = path.resolve(opts.saveRoot());
       const full = path.resolve(to);
-      if (!full.startsWith(root + path.sep) || to.includes('..') || cryWanted.has(full)) return;
+      const low = s => (process.platform === 'win32' ? s.toLowerCase() : s);   // (C:\Users\... in either case)
+      if (!low(full).startsWith(low(root + path.sep)) || to.includes('..') || cryWanted.has(full)) return;
       cryWanted.add(full);
       try {
         const r = await fetch(`${base}cries/${kind}/${key}`);
