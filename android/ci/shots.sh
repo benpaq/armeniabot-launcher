@@ -21,7 +21,7 @@ import sys, re
 t = open('u.xml', encoding='utf-8', errors='replace').read()
 for m in re.finditer(r'<node [^>]*>', t):
     n = m.group(0)
-    if re.search(r'text="%s"' % re.escape(sys.argv[1]), n, re.I):
+    if re.search(r'(text|content-desc)="%s"' % re.escape(sys.argv[1]), n, re.I):
         b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
         if b:
             x1, y1, x2, y2 = map(int, b.groups()); print((x1 + x2) // 2, (y1 + y2) // 2); break
@@ -32,8 +32,9 @@ press() { XY=$(tap_text "$1"); echo "tap '$1' at $XY"; [ -n "$XY" ] && adb shell
 adb shell settings put system screen_off_timeout 1800000
 adb install -r armeniabot-Activities.apk
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
+sleep 20     # (the emulator settles first)
 adb shell am start -W -n $PKG/.MainActivity
-sleep 35
+sleep 40
 shot 01-open
 adb shell dumpsys package $PKG | grep -E "versionCode|versionName" | head -2
 # Discord's sign-in, inside the app
@@ -55,7 +56,7 @@ if [ "$RUN" -gt 1 ]; then
   adb uninstall $PKG
   adb install old-build-1.apk
   adb shell am start -W -n $PKG/.MainActivity
-  sleep 20
+  sleep 30
   shot 03-update-offer
   adb shell appops set $PKG REQUEST_INSTALL_PACKAGES allow
   press "Install"
@@ -64,4 +65,4 @@ if [ "$RUN" -gt 1 ]; then
   sleep 25
   shot 05-android-installer
 fi
-adb logcat -d | grep -iE "armeniabot|chromium|AndroidRuntime" | tail -60
+adb logcat -d | grep -iE "armeniabot|CONSOLE|AndroidRuntime|Killing" | tail -80
