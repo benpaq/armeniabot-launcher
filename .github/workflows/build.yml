@@ -9,6 +9,8 @@ name: Build and publish armeniabot Activities
 on:
   push:
     branches: [main]
+    # the Android app has its own workflow (android.yml); a push that only changes it makes no PC build
+    paths-ignore: ['android/**', '.github/workflows/android.yml', '.github/workflows/build.yml']
   workflow_dispatch:
 permissions:
   contents: read

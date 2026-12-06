@@ -1,0 +1,107 @@
+# The Android app (android/): every push to main that changes it builds the .apk, signs it with the ANDROID_KEYSTORE
+# secret (base64 of the .jks) + ANDROID_KEYSTORE_PASSWORD, and publishes it on the PUBLIC releases repo:
+#   android-<run>     the app's own update check reads these (Updater.java)
+#   android-latest    a fixed link for downloads.armeniabot.com:
+#     https://github.com/benpaq/armeniabot-launcher-releases/releases/download/android-latest/armeniabot-Activities.apk
+# Neither is marked "latest" (that's the PC app's installer, which the PC updater reads).
+# Then a real Android emulator opens it and takes screenshots (printed into the log, android/ci/shots.sh).
+name: Android app
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android
+  cancel-in-progress: true
+env:
+  RELEASES_REPO: benpaq/armeniabot-launcher-releases
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      signed: ${{ steps.key.outputs.set }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Signing key
+        id: key
+        shell: bash
+        env:
+          K: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          if [ -n "$K" ]; then
+            printf '%s' "$K" | base64 -d > "$RUNNER_TEMP/key.jks"
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/key.jks" >> "$GITHUB_ENV"
+            echo "set=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::ANDROID_KEYSTORE is not set: a test build with the debug key, not published."
+          fi
+      - name: Build
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon -q assembleRelease -PappBuild=${{ github.run_number }}
+          cp app/build/outputs/apk/release/app-release.apk ../armeniabot-Activities.apk
+          # an older build of the same app, for the emulator to show the update offer
+          ./gradlew --no-daemon -q assembleRelease -PappBuild=1
+          cp app/build/outputs/apk/release/app-release.apk ../old-build-1.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-build-${{ github.run_number }}
+          path: |
+            armeniabot-Activities.apk
+            old-build-1.apk
+      - name: Publish (android-${{ github.run_number }})
+        if: steps.key.outputs.set == 'yes'
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: ${{ env.RELEASES_REPO }}
+          token: ${{ secrets.RELEASES_TOKEN }}
+          tag_name: android-${{ github.run_number }}
+          name: armeniabot Activities for Android, build ${{ github.run_number }}
+          body: ${{ github.event.head_commit.message || 'A new build.' }}
+          make_latest: false
+          files: armeniabot-Activities.apk
+      - name: Publish (android-latest, the fixed download link)
+        if: steps.key.outputs.set == 'yes'
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: ${{ env.RELEASES_REPO }}
+          token: ${{ secrets.RELEASES_TOKEN }}
+          tag_name: android-latest
+          name: armeniabot Activities for Android (newest)
+          body: The newest Android build is android-${{ github.run_number }}. This link always has the newest one.
+          make_latest: false
+          overwrite_files: true
+          files: armeniabot-Activities.apk
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-build-${{ github.run_number }}
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Screenshots on an Android 14 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash android/ci/shots.sh ${{ github.run_number }}

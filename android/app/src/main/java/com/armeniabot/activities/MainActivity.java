@@ -1,0 +1,292 @@
+package com.armeniabot.activities;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.webkit.CookieManager;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import androidx.webkit.JavaScriptReplyProxy;
+import androidx.webkit.ScriptHandler;
+import androidx.webkit.WebMessageCompat;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.InputStream;
+import java.util.Collections;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * armeniabot Activities for Android: the bot's own library page (play.armeniabot.com), like the PC app, so the web
+ * library, the Discord Activity and both apps are one piece of code. The page is told it's in the app (shim.js:
+ * window.armeniaNative) and which games are ready here (Games.java); the rest say "Not available yet".
+ */
+public class MainActivity extends Activity {
+  static final String SERVER = BuildConfig.SERVER;
+  static final String EXTRA_OPEN = "open";
+  private static final int FILES = 11, NOTIFY = 12;
+  // the window may go to the library and Discord's sign-in (and its captcha); every other link opens in the browser
+  private static final Pattern SIGN_IN = Pattern.compile("^((.+\\.)?discord\\.com|(.+\\.)?discordapp\\.com|(.+\\.)?hcaptcha\\.com)$");
+
+  private WebView web;
+  private JavaScriptReplyProxy page;
+  private ScriptHandler shim;
+  private Updater updater;
+  private String pendingOpen;
+  private boolean pageReady;
+  private ValueCallback<Uri[]> fileCallback;
+  private final Handler ui = new Handler(Looper.getMainLooper());
+  private final Runnable every = new Runnable() {
+    @Override public void run() { updater.check(false); ui.postDelayed(this, Updater.EVERY); }
+  };
+
+  @SuppressLint("SetJavaScriptEnabled")
+  @Override
+  protected void onCreate(Bundle saved) {
+    super.onCreate(saved);
+    web = new WebView(this);
+    web.setBackgroundColor(0xFF101826);
+    setContentView(web);
+    WebSettings s = web.getSettings();
+    s.setJavaScriptEnabled(true);
+    s.setDomStorageEnabled(true);
+    s.setMediaPlaybackRequiresUserGesture(false);
+    s.setAllowFileAccess(false);
+    s.setSupportMultipleWindows(false);
+    s.setUserAgentString(s.getUserAgentString() + " armeniabotActivities/" + BuildConfig.APP_BUILD);
+    CookieManager.getInstance().setAcceptCookie(true);
+    CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+
+    Set<String> origin = Collections.singleton(SERVER);
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+      WebViewCompat.addWebMessageListener(web, "ArmeniaAndroid", origin, this::onPageMessage);
+    }
+    registerShim();
+    web.setWebViewClient(new Client());
+    web.setWebChromeClient(new Chrome());
+
+    updater = new Updater(this);
+    handle(getIntent());
+    if (saved != null) web.restoreState(saved);
+    else web.loadUrl(SERVER + "/");
+    Games.refresh(this, changed -> { if (changed) runOnUiThread(this::gamesChanged); });
+    ui.postDelayed(every, 6000);
+    Reminder.schedule(this);
+  }
+
+  @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
+
+  @Override protected void onResume() { super.onResume(); web.onResume(); updater.resume(); }
+
+  @Override protected void onPause() { web.onPause(); super.onPause(); }
+
+  @Override protected void onDestroy() { ui.removeCallbacksAndMessages(null); web.destroy(); super.onDestroy(); }
+
+  @Override
+  protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    setIntent(intent);
+    handle(intent);
+  }
+
+  @Override
+  public void onBackPressed() {
+    if (web.canGoBack()) web.goBack();
+    else moveTaskToBack(true);
+  }
+
+  // ---- the Daily reminder's tap: open the Daily once the library is signed in
+  private void handle(Intent i) {
+    if (i == null) return;
+    // (a test hook for the emulator screenshots: show the Daily reminder now)
+    if (i.getBooleanExtra("test_reminder", false)) { i.removeExtra("test_reminder"); Reminder.show(this); }
+    String open = i.getStringExtra(EXTRA_OPEN);
+    if (open == null) return;
+    i.removeExtra(EXTRA_OPEN);
+    pendingOpen = open;
+    if (pageReady) tryOpen(0);
+  }
+
+  private void tryOpen(int n) {
+    if (pendingOpen == null) return;
+    String id = JSONObject.quote(pendingOpen);
+    web.evaluateJavascript("(function(){try{return !!(window.__armeniaLibrary&&__armeniaLibrary.play&&__armeniaLibrary.play(" + id + "))}catch(e){return false}})()",
+        r -> {
+          if ("true".equals(r) || n >= 30) pendingOpen = null;
+          else ui.postDelayed(() -> tryOpen(n + 1), 1000);
+        });
+  }
+
+  // ---- window.armeniaNative (shim.js)
+  private JSONObject info() {
+    JSONObject o = new JSONObject();
+    try {
+      o.put("build", BuildConfig.APP_BUILD);
+      o.put("version", BuildConfig.VERSION_NAME);
+      o.put("games", Games.states(this));
+      o.put("settings", Settings.all(this));
+    } catch (Exception ignored) { /* can't happen */ }
+    return o;
+  }
+
+  private String asset(String name) {
+    try (InputStream in = getAssets().open(name)) { return Games.read(in); } catch (Exception e) { return ""; }
+  }
+
+  /** The page gets shim.js before its own scripts; it's set again when the games or settings change (for the next load). */
+  private void registerShim() {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return;
+    if (shim != null) shim.remove();
+    shim = WebViewCompat.addDocumentStartJavaScript(web, asset("shim.js").replace("__INFO__", info().toString()), Collections.singleton(SERVER));
+  }
+
+  private void send(JSONObject m) {
+    if (page != null) try { page.postMessage(m.toString()); } catch (Exception ignored) { /* the page went */ }
+  }
+
+  private void gamesChanged() {
+    registerShim();
+    try { send(new JSONObject().put("event", "games").put("games", Games.states(this))); } catch (Exception ignored) { /* fine */ }
+  }
+
+  private void onPageMessage(WebView view, WebMessageCompat message, Uri sourceOrigin, boolean isMainFrame, JavaScriptReplyProxy reply) {
+    if (!isMainFrame || !SERVER.equals(sourceOrigin.toString().replaceAll("/+$", ""))) return;
+    page = reply;
+    JSONObject m;
+    try { m = new JSONObject(message.getData()); } catch (Exception e) { return; }
+    String cmd = m.optString("cmd"), id = m.optString("id", null);
+    JSONArray args = m.optJSONArray("args");
+    if (args == null) args = new JSONArray();
+    Object result = null;
+    switch (cmd) {
+      case "open": openExternal(args.optString(0)); break;
+      case "update": updater.check(true); break;
+      case "set": {
+        String key = args.optString(0);
+        Object value = args.opt(1);
+        boolean wasOn = Settings.reminderOn(this);
+        JSONObject all = Settings.set(this, key, value);
+        if (key.startsWith(Settings.REMINDER)) {
+          Reminder.schedule(this);
+          if (Settings.reminderOn(this) && !wasOn) reminderTurnedOn();
+        }
+        registerShim();
+        result = all;
+        break;
+      }
+      default: break;
+    }
+    if (id != null) {
+      try { reply.postMessage(new JSONObject().put("id", id).put("result", result == null ? JSONObject.NULL : result).toString()); } catch (Exception ignored) { /* fine */ }
+    }
+  }
+
+  private void reminderTurnedOn() {
+    if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+      requestPermissions(new String[] { android.Manifest.permission.POST_NOTIFICATIONS }, NOTIFY);
+    } else if (!Reminder.allowed(this)) {
+      blockedToast();
+    } else {
+      Toast.makeText(this, "Reminder set for " + Settings.reminderTime(this) + " every day.", Toast.LENGTH_SHORT).show();
+    }
+  }
+
+  private void blockedToast() {
+    Toast.makeText(this, "Notifications are off for this app. Turn them on in Android's Settings > Apps > armeniabot Activities.", Toast.LENGTH_LONG).show();
+  }
+
+  @Override
+  public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+    super.onRequestPermissionsResult(code, perms, results);
+    if (code != NOTIFY) return;
+    if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+      Toast.makeText(this, "Reminder set for " + Settings.reminderTime(this) + " every day.", Toast.LENGTH_SHORT).show();
+    } else blockedToast();
+  }
+
+  private void openExternal(String url) {
+    if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return;
+    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception ignored) { /* no browser */ }
+  }
+
+  private static boolean allowedHere(Uri u) {
+    String scheme = u.getScheme(), host = u.getHost();
+    if (host == null || !("https".equals(scheme) || "http".equals(scheme))) return false;
+    return SERVER.equals(scheme + "://" + host) || SIGN_IN.matcher(host).matches();
+  }
+
+  private class Client extends WebViewClient {
+    @Override
+    public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+      if (!req.isForMainFrame()) return false;
+      Uri u = req.getUrl();
+      if (allowedHere(u)) return false;
+      String scheme = u.getScheme();
+      if ("intent".equals(scheme)) return true;
+      try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { /* nothing opens it */ }
+      return true;
+    }
+
+    @Override
+    public void onPageStarted(WebView view, String url, Bitmap favicon) {
+      pageReady = false;
+      // (an old WebView without document-start scripts: as early as it gets)
+      if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) && url != null && url.startsWith(SERVER)) {
+        view.evaluateJavascript(asset("shim.js").replace("__INFO__", info().toString()), null);
+      }
+    }
+
+    @Override
+    public void onPageFinished(WebView view, String url) {
+      if (url == null || !url.startsWith(SERVER)) return;
+      pageReady = true;
+      if (pendingOpen != null) tryOpen(0);
+    }
+
+    @Override
+    public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
+      if (!req.isForMainFrame()) return;
+      String html = asset("offline.html").replace("__SERVER__", SERVER + "/")
+          .replace("__WHY__", android.text.Html.escapeHtml(String.valueOf(err.getDescription())));
+      view.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
+    }
+  }
+
+  private class Chrome extends WebChromeClient {
+    @Override
+    public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
+      if (fileCallback != null) fileCallback.onReceiveValue(null);
+      fileCallback = cb;
+      try { startActivityForResult(params.createIntent(), FILES); }
+      catch (Exception e) { fileCallback = null; cb.onReceiveValue(null); return false; }
+      return true;
+    }
+  }
+
+  @Override
+  protected void onActivityResult(int code, int result, Intent data) {
+    super.onActivityResult(code, result, data);
+    if (code == FILES && fileCallback != null) {
+      fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+      fileCallback = null;
+    }
+  }
+}

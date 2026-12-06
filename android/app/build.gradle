@@ -1,0 +1,51 @@
+// armeniabot Activities for Android. CI (.github/workflows/android.yml) builds it with -PappBuild=<run number> and
+// signs it with the ANDROID_KEYSTORE secret (env ANDROID_KEYSTORE_FILE + ANDROID_KEYSTORE_PASSWORD): every build has to
+// be signed with the same key, or phones won't install it over the last one.
+plugins { id 'com.android.application' }
+
+def appBuild = ((project.findProperty('appBuild') ?: '0') as String).toInteger()
+def keyFile = System.getenv('ANDROID_KEYSTORE_FILE')
+
+android {
+  namespace 'com.armeniabot.activities'
+  compileSdk 35
+  defaultConfig {
+    applicationId 'com.armeniabot.activities'
+    minSdk 24
+    targetSdk 34
+    versionCode Math.max(1, appBuild)
+    versionName "build ${appBuild}"
+    buildConfigField 'int', 'APP_BUILD', "${appBuild}"
+    buildConfigField 'String', 'SERVER', '"https://play.armeniabot.com"'
+    buildConfigField 'String', 'RELEASES_REPO', '"benpaq/armeniabot-launcher-releases"'
+  }
+  signingConfigs {
+    release {
+      if (keyFile) {
+        storeFile file(keyFile)
+        storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+        keyAlias 'armeniabot'
+        keyPassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+        storeType 'pkcs12'
+      }
+    }
+  }
+  buildTypes {
+    release {
+      minifyEnabled false
+      // without the key (a test build): the debug key, never published
+      signingConfig keyFile ? signingConfigs.release : signingConfigs.debug
+    }
+  }
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+  buildFeatures { buildConfig true }
+  lint { abortOnError false; checkReleaseBuilds false }
+}
+
+dependencies {
+  implementation 'androidx.webkit:webkit:1.12.1'
+  implementation 'androidx.core:core:1.13.1'
+}
