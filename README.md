@@ -29,7 +29,7 @@ play.armeniabot.com, because it shows that same library page from the bot.
 - **Settings** (build 8, `src/settings.js`, `%APPDATA%\armeniabot Activities\settings.json`), from the library's SETTINGS button: show or hide the games that aren't in the app yet, and whether updates put the desktop shortcut back (off = the updater runs the installer with `/MERGETASKS=!desktopicon`).
 - **Discord rich presence** (build 9, `src/presence.js`, setting `richPresence`, on by default): the library page tells the app what is open (`armeniaNative.presence({ id, title, details, state, image, icon })`, from `pollLive`), and the app shows it through the Discord client's local pipe (`discord-ipc-0..9`), with the bot's application id from `/config.json`. No Discord open: it tries again every 20 s.
 
-## Native ports (build 17): Procedural Crystal
+## Native ports (build 17: Procedural Crystal; build 18: Custom Emerald)
 
 A native port is a game that runs as a Windows program of its own instead of its web page in the app's browser. The
 library marks every game **PORT** (gold) or **WEB** (blue) under its cover and in the spotlight (`g.runs` in the bot's
@@ -41,7 +41,8 @@ library marks every game **PORT** (gold) or **WEB** (blue) under its cover and i
 - **Always the bot's build:** every start reads the bot's `/crystal/game.js` package list and downloads only the
   packages that changed (`src/native/gamefiles.js`) into `%APPDATA%\armeniabot Activities\native\crystal\`, then
   unpacks them with the native layer on top. A new Crystal build on the bot reaches the PC with no app update.
-- **The native layer** (`native/crystal/`, shipped in the app): `conf.lua` runs the web build's own conf (kept as
+- **The native layer** (`native/common/` shared by every port, plus `native/<game>/`: its `conf.lua`, `web_env.lua`
+  and `native/game.lua` with its name, colour, window size and ROM; shipped in the app): `conf.lua` runs the web build's own conf (kept as
   `conf_web.lua`) after putting the web build's `/tmp` files in memory (`native/vfs.lua`) and opening a local line to the
   app (`native/bridge.lua`, 127.0.0.1 + a one-time key). `native/overlay.lua` draws what the page drew: chat box (T),
   ping badge, the ROM screen, pop-ups.
@@ -55,6 +56,16 @@ library marks every game **PORT** (gold) or **WEB** (blue) under its cover and i
 - **Switches:** SETTINGS "Procedural Crystal: play the WEB version" (`crystalBrowser`), or `"native": false` on the
   game's `packs.json` entry turns the port off for everyone without an app build.
 - The game's log: `%APPDATA%\armeniabot Activities\native\crystal\crystal-native.log`.
+- **Every port's window:** a FULL SCREEN button top left while the mouse moves, F11 and Alt+Enter (`overlay.lua`).
+- **Custom Emerald** (`src/native/creator.js`, build 18) is the same engine's Gen 3 side. Its one package is a plain
+  love.js `game.data` (version = its `package_uuid`, new on every repack). Before the start the app fetches the
+  player's creations (`/creator/bundle`); if the three starter lines and Birch's chaser aren't made, `launch()` answers
+  `{ gate }` and the library opens the web page, whose screen sends you to the Creator. Otherwise the pictures become
+  the game's RGBA files and `pack.lua` in `/tmp/creator/` (the page's `creator-game.js`, ported). Spectate: the app
+  keeps the page's `watch?role=play` WebSocket and asks the game for small pictures of its screen while anyone watches
+  (`native_snap` / `native_frame`, sent as JPEG). MAKE (the Creator) and WATCH stay web pages. Saves stay on each device
+  as on the web (`%APPDATA%\LOVE\armeniabot-emerald-<discord id>`). ROM: a clean Emerald (USA/Europe) `.gba` or a
+  `.zip` with it. Switch: `creatorBrowser`.
 
 ## Releases and updates
 

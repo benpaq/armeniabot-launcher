@@ -2,14 +2,16 @@
 // The native ports in the app (2026-12-06): games that run as a Windows program of their own instead of their web
 // page in the app's built-in browser. Only Procedural Crystal so far (crystal.js): its Lua game on LÖVE 11.5, the
 // engine it was made for, with the files it plays coming from the bot every start (so the PC and the web always play
-// the same build). The engine (love.exe and its DLLs, from love2d.org: scripts/fetch-love.js) and the native layer
-// (native/crystal) ship inside the app; nothing of the game itself does, and never a ROM.
+// the same build); and Custom Emerald (creator.js, app build 18), the same engine's Gen 3 side. The engine (love.exe
+// and its DLLs, from love2d.org: scripts/fetch-love.js) and the native layer (native/common, shared, plus
+// native/<game>) ship inside the app; nothing of the game itself does, and never a ROM.
 //
 // The library page asks for a start (with its pass from the bot) and hears what happens: state, ach, status, pile,
 // library, close, ended, crash (the 'native:game-event' message, preload.js).
 const fs = require('fs');
 const path = require('path');
 const { createCrystal } = require('./crystal');
+const { createCreator } = require('./creator');
 
 // where the engine and the native layers are: inside the installed app (resources\native), or the repo's own
 // native\ folder when the app runs from its source (npm start; ARMENIABOT_LOVE for a LÖVE somewhere else)
@@ -32,8 +34,36 @@ function rgba24(nativeImage, buf) {
   return out;
 }
 
+// a picture from the bot (a data: URL, PNG) as { width, height, rgba }
+function decodeImage(nativeImage, url) {
+  const img = nativeImage.createFromDataURL(String(url));
+  if (img.isEmpty()) return null;
+  const { width, height } = img.getSize();
+  const px = img.toBitmap();
+  if (px.length !== width * height * 4) return null;
+  const rgba = Buffer.alloc(px.length);
+  for (let i = 0; i < px.length; i += 4) { rgba[i] = px[i + 2]; rgba[i + 1] = px[i + 1]; rgba[i + 2] = px[i]; rgba[i + 3] = px[i + 3]; }
+  return { width, height, rgba };
+}
+// a picture of the game (RGBA) as a small JPEG data: URL (spectate)
+function encodeFrame(nativeImage, rgba, width, height) {
+  const bgra = Buffer.alloc(rgba.length);
+  for (let i = 0; i < rgba.length; i += 4) { bgra[i] = rgba[i + 2]; bgra[i + 1] = rgba[i + 1]; bgra[i + 2] = rgba[i]; bgra[i + 3] = 255; }
+  const img = nativeImage.createFromBitmap(bgra, { width, height });
+  if (img.isEmpty()) return null;
+  return 'data:image/jpeg;base64,' + img.toJPEG(80).toString('base64');
+}
+
+const PORTS = ['crystal', 'creator'];
+const ROM_FILTER = {
+  crystal: { title: 'Pick your Pokémon Crystal ROM', filters: [{ name: 'Pokémon Crystal (.gbc, or a .zip with it)', extensions: ['gbc', 'gb', 'zip'] }] },
+  creator: { title: 'Pick your Pokémon Emerald ROM', filters: [{ name: 'Pokémon Emerald (.gba, or a .zip with it)', extensions: ['gba', 'zip'] }] }
+};
+
 function createNative({ app, net, nativeImage, dialog, shell, roms, server, userAgent, getWindow, send, log = console }) {
-  const has = id => id === 'crystal' && fs.existsSync(loveExe(app)) && fs.existsSync(path.join(nativeRoot(app), 'crystal', 'conf.lua'));
+  const has = id => PORTS.includes(id) && fs.existsSync(loveExe(app)) && fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
+    && fs.existsSync(path.join(nativeRoot(app), 'common', 'native', 'init.lua'));
+  const shims = id => [path.join(nativeRoot(app), 'common'), path.join(nativeRoot(app), id)];
   const dataRoot = path.join(app.getPath('userData'), 'native');
   // what happened, for the library page; the library's window comes forward when the game hands back to it
   function emit(ev) {
@@ -43,11 +73,12 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     }
     send(ev);
   }
-  async function pickRom(kind) {
+  async function pickRom(game, kind) {
     const rom = !kind || kind === 'rom';
+    const f = ROM_FILTER[game] || ROM_FILTER.crystal;
     const r = await dialog.showOpenDialog(getWindow() || undefined, {
-      title: rom ? 'Pick your Pokémon Crystal ROM' : 'Pick a file', defaultPath: roms.folder, properties: ['openFile'],
-      filters: rom ? [{ name: 'Pokémon Crystal (.gbc, or a .zip with it)', extensions: ['gbc', 'gb', 'zip'] }, { name: 'All files', extensions: ['*'] }] : []
+      title: rom ? f.title : 'Pick a file', defaultPath: roms.folder, properties: ['openFile'],
+      filters: rom ? [...f.filters, { name: 'All files', extensions: ['*'] }] : []
     });
     if (r.canceled || !r.filePaths[0]) return null;
     const full = r.filePaths[0];
@@ -59,14 +90,27 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     crystal: createCrystal({
       server, fetch: (url, o) => net.fetch(url, o), WebSocket: globalThis.WebSocket || null, userAgent,
       dataDir: path.join(dataRoot, 'crystal'),
-      shimDir: path.join(nativeRoot(app), 'crystal'),
+      shimDir: shims('crystal'),
       runtime: () => ({ exe: loveExe(app), args: [] }),
       // LÖVE keeps a game's saves in %APPDATA%\LOVE\<identity> (the cries the game asks for go there too)
       saveRoot: () => path.join(app.getPath('appData'), process.platform === 'win32' || process.platform === 'darwin' ? 'LOVE' : 'love'),
       roms: { folder: roms.folder, list: async () => roms.list(), read: async name => Buffer.from(roms.read(name)) },
-      pickRom,
+      pickRom: kind => pickRom('crystal', kind),
       openFolder: dir => shell.openPath(dir),
       toRgba24: buf => { try { return rgba24(nativeImage, buf); } catch { return null; } },
+      emit, log
+    }),
+    creator: createCreator({
+      server, fetch: (url, o) => net.fetch(url, o), WebSocket: globalThis.WebSocket || null, userAgent,
+      dataDir: path.join(dataRoot, 'creator'),
+      shimDir: shims('creator'),
+      runtime: () => ({ exe: loveExe(app), args: [] }),
+      saveRoot: () => path.join(app.getPath('appData'), process.platform === 'win32' || process.platform === 'darwin' ? 'LOVE' : 'love'),
+      roms: { folder: roms.folder, list: async () => roms.list(), read: async name => Buffer.from(roms.read(name)) },
+      pickRom: kind => pickRom('creator', kind),
+      openFolder: dir => shell.openPath(dir),
+      decodeImage: url => decodeImage(nativeImage, url),
+      encodeFrame: (px, w, h) => encodeFrame(nativeImage, px, w, h),
       emit, log
     })
   };
@@ -86,4 +130,4 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
   };
 }
 
-module.exports = { createNative, rgba24, loveExe, nativeRoot };
+module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, nativeRoot, PORTS };

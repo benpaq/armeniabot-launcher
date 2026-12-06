@@ -60,8 +60,8 @@ async function crystalRomIn(name, data, unzipGbc) {
   }
   return CRYSTAL_SHA1.has(sha1(buf)) ? { name, data: buf } : null;
 }
-// the .gb/.gbc files inside a zip (yauzl, from memory)
-function unzipGbcFiles(buf) {
+// the files inside a zip whose names match (yauzl, from memory): [[name, Buffer], ...]
+function unzipFiles(buf, match, maxSize) {
   const yauzl = require('yauzl');
   return new Promise((resolve, reject) => {
     yauzl.fromBuffer(buf, { lazyEntries: true }, (err, zip) => {
@@ -70,7 +70,7 @@ function unzipGbcFiles(buf) {
       zip.on('error', reject);
       zip.on('end', () => resolve(out));
       zip.on('entry', e => {
-        if (!/\.gbc?$/i.test(e.fileName) || e.uncompressedSize > 8 * 1024 * 1024) { zip.readEntry(); return; }
+        if (!match.test(e.fileName) || e.uncompressedSize > maxSize) { zip.readEntry(); return; }
         zip.openReadStream(e, (e2, rs) => {
           if (e2) return reject(e2);
           const parts = [];
@@ -83,6 +83,8 @@ function unzipGbcFiles(buf) {
     });
   });
 }
+// the .gb/.gbc files inside a zip
+const unzipGbcFiles = buf => unzipFiles(buf, /\.gbc?$/i, 8 * 1024 * 1024);
 
 // opts:
 //   server            the bot (https://play.armeniabot.com)
@@ -673,4 +675,4 @@ function createCrystal(opts) {
   };
 }
 
-module.exports = { createCrystal, crystalRomIn, unzipGbcFiles, frame, reader, CRYSTAL_SHA1 };
+module.exports = { createCrystal, crystalRomIn, unzipGbcFiles, unzipFiles, frame, reader, CRYSTAL_SHA1 };

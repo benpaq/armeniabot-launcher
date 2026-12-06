@@ -1,6 +1,7 @@
--- Procedural Crystal, native: what the web page did for the game, done here and in the app instead.
+-- The native ports (Procedural Crystal, Custom Emerald): what the web page did for the game, done here and in the app instead.
 -- boot() runs first thing in conf.lua (before the web build's own conf), afterConf() right after it.
-local N = { title = "Procedural Crystal" }
+local GAME = require("native.game")
+local N = { title = GAME.title, game = GAME }
 local V = require("native.vfs")
 local Bridge = require("native.bridge")
 local getenv = os.getenv            -- (the real one: the web conf replaces os.getenv with its own list)
@@ -59,7 +60,7 @@ function N.afterConf()
     if not t.window then return end                   -- (no window: the app's own test of this layer)
     t.window.title = N.title
     if love.filesystem.getInfo("native/icon.png") then t.window.icon = "native/icon.png" end
-    t.window.width, t.window.height = 960, 864        -- 6x the Game Boy screen; the game scales to any size
+    t.window.width, t.window.height = GAME.width or 960, GAME.height or 864   -- (the game scales to any size)
   end
   -- the web conf wraps require (its module patches run on every require); this goes round it, once more
   local inner = require
@@ -107,6 +108,7 @@ function N.hook()
     local present = love.graphics.present
     love.graphics.present = function(...)
       Overlay().draw()
+      N.snapFrame()
       return present(...)
     end
   end
@@ -117,22 +119,63 @@ function N.hook()
     local setTitle = love.window.setTitle
     love.window.setTitle = function() return setTitle(N.title) end
   end
-  -- a small screen (a 768-high laptop): the 960 x 864 window made to fit, still 10:9
+  -- a small screen (a 768-high laptop): the window made to fit, the same shape (whole steps of the console's screen)
   if love.window and love.window.isOpen and not hooked.fit and love.window.isOpen() then
     hooked.fit = true
     pcall(function()
       local _, dh = love.window.getDesktopDimensions()
       local w, h, flags = love.window.getMode()
+      local unit = GAME.unit or 144
+      local ratio = (GAME.width or 960) / (GAME.height or 864)
       if dh and h > dh - 100 and not flags.fullscreen then
-        local nh = math.max(432, math.floor((dh - 100) / 144) * 144)
-        love.window.updateMode(math.floor(nh * 10 / 9), nh, flags)
-        love.event.push("resize", math.floor(nh * 10 / 9), nh)
+        local nh = math.max(unit * 3, math.floor((dh - 100) / unit) * unit)
+        love.window.updateMode(math.floor(nh * ratio), nh, flags)
+        love.event.push("resize", math.floor(nh * ratio), nh)
       end
     end)
   end
   if love.handlers and not hooked.handlers then
     hooked.handlers = true
     Overlay().input(love.handlers)
+  end
+end
+
+-- ---- pictures of the game for the app (Custom Emerald's spectate: someone is watching your run). The app writes
+-- /tmp/native_snap (a new number each time it wants one, about 8 a second while anyone watches); the screen is taken
+-- as it goes out, made 256 pixels wide on the next frame, and handed over as /tmp/native_frame "<w> <h>\n" + RGBA.
+local snap = { seen = nil, shot = nil, canvas = nil }
+function N.snapFrame()
+  if snap.shot then
+    local shot = snap.shot
+    snap.shot = nil
+    local ok, err = pcall(function()
+      local iw, ih = shot:getDimensions()
+      local w = 256
+      local h = math.max(1, math.floor(w * ih / iw + 0.5))
+      if not snap.canvas or snap.canvas:getWidth() ~= w or snap.canvas:getHeight() ~= h then snap.canvas = love.graphics.newCanvas(w, h) end
+      local image = love.graphics.newImage(shot)
+      image:setFilter("linear", "linear")
+      love.graphics.push("all")
+      love.graphics.setCanvas(snap.canvas)
+      love.graphics.origin()
+      love.graphics.setScissor()
+      love.graphics.setShader()
+      love.graphics.setBlendMode("alpha")
+      love.graphics.clear(0, 0, 0, 1)
+      love.graphics.setColor(1, 1, 1, 1)
+      love.graphics.draw(image, 0, 0, 0, w / iw, h / ih)
+      love.graphics.pop()
+      local data = snap.canvas:newImageData()
+      V.write("/tmp/native_frame", w .. " " .. h .. "\n" .. data:getString())
+      data:release(); image:release()
+    end)
+    pcall(shot.release, shot)
+    if not ok and not snap.warned then snap.warned = true; print("[native] snapshot: " .. tostring(err)) end
+  end
+  local want = V.get("/tmp/native_snap")
+  if want and want ~= snap.seen and love.graphics.captureScreenshot then
+    snap.seen = want
+    pcall(love.graphics.captureScreenshot, function(d) snap.shot = d end)
   end
 end
 
