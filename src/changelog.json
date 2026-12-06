@@ -7,6 +7,7 @@
       "The first time, Custom Emerald finds your Pokémon Emerald ROM in the ROMs folder by itself (a .gba, or a .zip with it inside), or you pick the file.",
       "Every native port has a FULL SCREEN button in the top left of its window (move the mouse to see it), and F11 or Alt+Enter work there again.",
       "Procedural Crystal's window has the pink PC icon now.",
+      "Custom Emerald saves go to the bot now, so Discord, the web and this app all play the same save: whichever saved last is the one you continue.",
       "SETTINGS: you can play Custom Emerald as the WEB version if you'd rather."
     ],
     "17": [

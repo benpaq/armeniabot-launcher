@@ -250,6 +250,43 @@ function createCreator(opts) {
     }
 
     let configText = null, packFiles = null;
+    // ---- the save, the same on every device: the bot's copy goes in as coop_cloud before the start, and every save
+    // the game writes (coop_cloudsave) goes up. If the bot can't be asked, this PC's own save plays and nothing goes
+    // up this time (blind), so an old save never lands on top of a newer one.
+    let cloudText = null, blind = false, cloudUp = null, cloudBusy = null;
+    async function getSave() {
+      const from = Date.now();
+      for (let tries = 1; ; tries++) {
+        try {
+          const r = await Promise.race([fetch(`${base}save?${q}`, { cache: 'no-store' }), sleep(25000).then(() => { throw new Error('no answer'); })]);
+          if (r.status === 200) { cloudText = await r.text(); return; }
+          if (r.status === 204) { cloudText = ''; return; }
+          throw new Error(`HTTP ${r.status}`);
+        } catch (err) {
+          if (Date.now() - from >= 70000) {
+            blind = true; cloudText = '';
+            log.warn('[emerald] cloud save: could not get it from the bot (' + err.message + '): blind this time');
+            gameLog('[cloud] could not get the save from the bot (' + err.message + '): this PC\'s save plays, nothing goes up');
+            return;
+          }
+          if (!S.conn) state('starting', { note: 'Getting your save from the bot…' });
+          await sleep(Math.min(8000, 1500 * tries));
+        }
+      }
+    }
+    function cloudPush() {
+      if (blind || !box.has('coop_cloudsave')) return Promise.resolve();
+      if (cloudBusy) return cloudBusy;
+      const body = text('coop_cloudsave');
+      if (!body || body === cloudUp) return Promise.resolve();
+      cloudBusy = fetch(`${base}save?${q}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body })
+        .then(r => { if (r.ok) { cloudUp = body; gameLog(`[cloud] save sent up (${body.length} bytes)`); } else gameLog(`[cloud] the bot said ${r.status}`); },
+          err => gameLog(`[cloud] couldn't send the save: ${err.message}`))
+        .then(() => { cloudBusy = null; });
+      return cloudBusy;
+    }
+    // (leaving: the save up first, a few seconds at most)
+    function cloudThen() { return Promise.race([cloudPush().then(() => cloudPush()), sleep(5000)]); }
     async function getConfig() {
       try {
         const r = await fetch(`${base}config.json`, { cache: 'no-store' });
@@ -261,7 +298,7 @@ function createCreator(opts) {
     let gameDir = null;
     S.start = async () => {
       state('starting', { note: 'Getting the game files from the bot…' });
-      const before = getConfig();
+      const before = Promise.all([getConfig(), getSave()]);
       let lastNote = '';
       const prep = await prepareGame({ base, fetch, cacheDir: dataDir, shimDir, log,
         progress: p => {
@@ -324,10 +361,14 @@ function createCreator(opts) {
       started++;
       if (started > 1) {          // the game started itself again (a page reload on the web): your newest creations
         try { bundle = await getBundle(base, q); packFiles = bundleFiles(bundle, opts.decodeImage); } catch (err) { log.warn('[emerald] bundle again:', err.message); }
+        await cloudThen().catch(() => {});
+        cloudText = null; blind = false;
+        await getSave();
+        drop('coop_cloudsave');
       }
       for (const [name, data] of Object.entries(packFiles)) put(name, data);
       put('coop_world', '');
-      put('coop_cloud', '');
+      put('coop_cloud', cloudText || '');
       if (configText !== null) put('coop_config', configText);
       put('web_touch', '0');
       say('G');
@@ -341,6 +382,7 @@ function createCreator(opts) {
       if (op === 'W') { box.set(name, Buffer.from(data)); changed(name); }
       else if (op === 'D') box.delete(name);
       else if (op === 'U') link(data.toString('utf8'));
+      else if (op === 'Q') cloudPush();
       else if (op === 'L') {
         const t = data.toString('utf8');
         gameLog(t);
@@ -361,6 +403,8 @@ function createCreator(opts) {
         W.where = text('creator_where');
       } else if (name === 'native_frame') {
         sendFrame(box.get('native_frame'));
+      } else if (name === 'coop_cloudsave') {
+        cloudPush();
       }
     }
     async function link(url) {
@@ -368,6 +412,7 @@ function createCreator(opts) {
       const qs = new URLSearchParams(url.includes('?') ? url.slice(url.indexOf('?') + 1) : '');
       if (url.startsWith('pcgweb:cry')) fetchCry(qs.get('kind'), qs.get('key'), qs.get('to'));
       else if (url.startsWith('pcgweb:close')) {                // START > QUIT
+        await cloudThen();
         S.closing = true;
         say('X');
         emit({ type: 'close', game: GAME });
@@ -494,12 +539,14 @@ function createCreator(opts) {
       if (W.ws && W.ws.readyState === 1 && W.where !== W.sentWhere) { W.sentWhere = W.where; try { W.ws.send(JSON.stringify({ where: W.where })); } catch { /* gone */ } }
     });
     every(60000, () => getConfig());
+    every(2000, () => { if (S.conn) cloudPush(); });
 
     // ---- the end
     let endedOnce = false;
-    function ended(code) {
+    async function ended(code) {
       if (endedOnce) return;
       endedOnce = true;
+      await cloudThen().catch(() => {});
       finish();
       emit({ type: 'ended', game: GAME, code, crashed });
     }

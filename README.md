@@ -63,8 +63,11 @@ library marks every game **PORT** (gold) or **WEB** (blue) under its cover and i
   `{ gate }` and the library opens the web page, whose screen sends you to the Creator. Otherwise the pictures become
   the game's RGBA files and `pack.lua` in `/tmp/creator/` (the page's `creator-game.js`, ported). Spectate: the app
   keeps the page's `watch?role=play` WebSocket and asks the game for small pictures of its screen while anyone watches
-  (`native_snap` / `native_frame`, sent as JPEG). MAKE (the Creator) and WATCH stay web pages. Saves stay on each device
-  as on the web (`%APPDATA%\LOVE\armeniabot-emerald-<discord id>`). ROM: a clean Emerald (USA/Europe) `.gba` or a
+  (`native_snap` / `native_frame`, sent as JPEG). MAKE (the Creator) and WATCH stay web pages. The save is the same
+  everywhere: the app fetches the bot's copy (`/creator/save`) as `coop_cloud`, the game plays the newer of it and the
+  PC's own (`meta.savedAt`, Creator build 17's `creator.lua`), and every save it writes comes back as `coop_cloudsave` and
+  goes up. If the bot can't be asked for 70 s, the PC's own save plays and nothing goes up that time (blind). The PC's
+  copy lives in `%APPDATA%\LOVE\armeniabot-emerald-<discord id>`. ROM: a clean Emerald (USA/Europe) `.gba` or a
   `.zip` with it. Switch: `creatorBrowser`.
 
 ## Releases and updates

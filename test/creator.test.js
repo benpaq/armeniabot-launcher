@@ -70,3 +70,51 @@ test('a plain love.js loader (Custom Emerald\'s game.js) is understood', () => {
   assert.deepStrictEqual(p.files, [['/main.lua', 0, 5], ['/src/a.lua', 5, 9]]);
   assert.throws(() => parsePackages('loadPackage({"files": [{"filename": "/../x", "start": 0, "end": 1}], "remote_package_size": 1, "package_uuid": "16d2a977-08b7-4479-bfb9-1c5898604d32"});\n'));
 });
+
+test('a whole session: the bot\'s save goes in before the start, every save the game writes goes up', async () => {
+  const fs = require('fs'), os = require('os'), path = require('path'), http = require('http');
+  const { createCreator } = require('../src/native/creator');
+  const { sha20 } = require('../src/native/gamefiles');
+  const blob = Buffer.from('print("hi")\n');
+  const pkg = { name: 'game.data', uuid: sha20(blob), size: blob.length, files: [['main.lua', 0, blob.length]] };
+  const gamejs = `var PACKAGES = ${JSON.stringify([pkg])};\n`;
+  const m = (id, to) => ({ id, name: 'mon' + id, files: {}, evos: to ? [{ to }] : [] });
+  const bundle = { owner: 'me', wipe: 0, art: {}, mons: [m(1, 2), m(2, 3), m(3), m(4, 5), m(5, 6), m(6), m(7, 8), m(8, 10), m(10), m(9)],
+    assign: { starters: [1, 4, 7], story: { birch: 9 } } };
+  const bot = { saves: [] };
+  const srv = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    const p = u.pathname.replace(/^\/creator\//, '');
+    if (['bundle', 'save'].includes(p) && u.searchParams.get('t') !== '1234567890.99.sig') { res.writeHead(403); return res.end(); }
+    if (p === 'game.js') return res.end(gamejs);
+    if (p === 'game.data') return res.end(blob);
+    if (p === 'bundle') return res.end(JSON.stringify(bundle));
+    if (p === 'config.json') return res.end('{}');
+    if (p === 'save' && req.method === 'GET') return res.end('THE BOT SAVE');
+    if (p === 'save' && req.method === 'POST') { let s = ''; req.on('data', c => (s += c)); req.on('end', () => { bot.saves.push(s); res.end('ok'); }); return; }
+    res.writeHead(404); res.end();
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const shim = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-'));
+  fs.writeFileSync(path.join(shim, 'conf.lua'), '-- native\n');
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'em-'));
+  const events = [];
+  let ended;
+  const done = new Promise(r => (ended = r));
+  const c = createCreator({
+    server: `http://127.0.0.1:${srv.address().port}`, fetch: globalThis.fetch, WebSocket: null, dataDir: data, shimDir: [shim],
+    runtime: () => ({ exe: process.execPath, args: [path.join(__dirname, 'fixtures', 'fake-game.js')] }),
+    saveRoot: () => data, roms: { folder: data, list: async () => [], read: async () => Buffer.alloc(0) },
+    pickRom: async () => null, openFolder: () => {}, decodeImage: () => null, encodeFrame: () => null,
+    emit: e => { events.push(e); if (e.type === 'ended') ended(); }, log: { info() {}, warn() {}, error() {} }
+  });
+  assert.deepStrictEqual(await c.launch({ ticket: '1234567890.99.sig' }), { ok: true });
+  await Promise.race([done, new Promise((r, j) => setTimeout(() => j(new Error('the session never ended')), 20000))]);
+  srv.close();
+  const log = fs.readFileSync(c.logFile, 'utf8');
+  const seen = JSON.parse(/seen (\{.*\})/.exec(log)[1]);
+  assert.strictEqual(seen.cloud, 'THE BOT SAVE');
+  assert.deepStrictEqual(bot.saves, ['SAVE ONE'], 'the save went up once, before the window closed');
+  const types = events.map(e => e.type);
+  assert.ok(types.indexOf('close') < types.indexOf('ended'));
+});
