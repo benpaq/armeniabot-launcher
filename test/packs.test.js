@@ -49,7 +49,7 @@ test('online games: INSTALL only adds them to this PC, nothing is downloaded', a
   const net = { fetch: () => { throw new Error('nothing should be fetched'); } };
   const bundled = { games: { rogue: { builtin: true, online: true, title: 'PokéRogue' }, daily: { builtin: true } } };
   const p = createPacks({ dir, net, bundled, catalogUrl: '' });
-  assert.deepStrictEqual(cleanCatalog(bundled).rogue, { id: 'rogue', online: true, title: 'PokéRogue', rom: false });
+  assert.deepStrictEqual(cleanCatalog(bundled).rogue, { id: 'rogue', online: true, title: 'PokéRogue', rom: false, nativeOff: false });
   assert.strictEqual(p.state('rogue').installed, false);
   assert.strictEqual(p.state('rogue').online, true);
   assert.strictEqual((await p.install('rogue')).installed, true);
@@ -58,4 +58,22 @@ test('online games: INSTALL only adds them to this PC, nothing is downloaded', a
   assert.strictEqual(again.state('rogue').installed, true, 'remembered after a restart');
   assert.strictEqual(again.uninstall('rogue').installed, false);
   assert.strictEqual(p.state('daily').installed, true, 'built-in games are always there');
+});
+
+test('native ports: state says native while the app has one, unless packs.json or the player switches it off', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'packs-'));
+  const net = { fetch: () => { throw new Error('nothing should be fetched'); } };
+  let browser = false;
+  const bundled = { games: { crystal: { builtin: true, online: true, rom: true, title: 'Procedural Crystal' }, rogue: { builtin: true, online: true } } };
+  const native = (id, g) => id === 'crystal' && !(g && g.nativeOff) && !browser;
+  const p = createPacks({ dir, net, bundled, catalogUrl: '', native });
+  assert.strictEqual(p.state('crystal').native, true);
+  assert.strictEqual(p.state('rogue').native, false);
+  browser = true;
+  assert.strictEqual(p.state('crystal').native, false, 'the player picked the browser version');
+  browser = false;
+  const off = createPacks({ dir, net, bundled: { games: { crystal: { builtin: true, online: true, native: false } } }, catalogUrl: '', native });
+  assert.strictEqual(off.state('crystal').native, false, 'packs.json "native": false');
+  const broken = createPacks({ dir, net, bundled, catalogUrl: '', native: () => { throw new Error('no'); } });
+  assert.strictEqual(broken.state('crystal').native, false);
 });

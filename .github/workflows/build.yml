@@ -30,6 +30,8 @@ jobs:
           cache: npm
       - name: Install
         run: npm ci
+      - name: Get LÖVE 11.5 for the native ports (checked against its sha256)
+        run: node scripts/fetch-love.js
       - name: Test
         run: npm test
       - name: Stamp the build number

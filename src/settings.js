@@ -3,10 +3,11 @@
 //   showUnported     the games that aren't in the app yet stay in the library, marked "Not available yet" (off: hidden)
 //   desktopShortcut  an update puts the desktop shortcut back (off: updates leave the desktop alone, updater.js)
 //   richPresence     Discord shows what you're playing in the app (presence.js)
+//   crystalBrowser   Procedural Crystal plays as its browser version, not the native port (build 17, native/host.js)
 const fs = require('fs');
 const path = require('path');
 
-const DEFAULTS = Object.freeze({ showUnported: true, desktopShortcut: true, richPresence: true });
+const DEFAULTS = Object.freeze({ showUnported: true, desktopShortcut: true, richPresence: true, crystalBrowser: false });
 
 function clean(o) {
   const out = { ...DEFAULTS };

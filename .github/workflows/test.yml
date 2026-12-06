@@ -1,0 +1,24 @@
+# Pull requests: the tests on GitHub's Windows machines, with LÖVE 11.5 for the native ports (test/native-love.test.js
+# runs the app's native layer on the real love.exe). Nothing is built or published here.
+name: Test
+on:
+  pull_request:
+    paths-ignore: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Get LÖVE 11.5 for the native ports
+        run: node scripts/fetch-love.js
+      - name: Test
+        run: npm test

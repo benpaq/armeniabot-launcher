@@ -18,6 +18,11 @@ if (info && location.origin === info.server) {
   let settings = info.settings || {}, full = !!info.fullscreen;
   ipcRenderer.on('native:settings', (e, next) => { settings = next || {}; for (const fn of listeners) { try { fn(); } catch { /* the page's own */ } } });
   ipcRenderer.on('native:fullscreen', (e, on) => { full = !!on; for (const fn of listeners) { try { fn(); } catch { /* the page's own */ } } });
+  const gameListeners = new Set();
+  ipcRenderer.on('native:game-event', (e, ev) => {
+    const copy = JSON.parse(JSON.stringify(ev || {}));
+    for (const fn of gameListeners) { try { fn(copy); } catch { /* the page's own */ } }
+  });
   contextBridge.exposeInMainWorld('armeniaNative', {
     app: 'armeniabot Activities',
     version: info.version,
@@ -25,7 +30,7 @@ if (info && location.origin === info.server) {
     platform: process.platform,
     // a game is ready in the app (ported); every other game says "Not available yet"
     has: id => !!(games[String(id)] && games[String(id)].ported),
-    // { ported, builtin, online, installed, update, busy, progress (0..1), size (bytes), error, rom }
+    // { ported, builtin, online, installed, update, busy, progress (0..1), size (bytes), error, rom, native }
     state: id => copy(games[String(id)]),
     install: id => ipcRenderer.invoke('native:install', String(id)),
     uninstall: id => ipcRenderer.invoke('native:uninstall', String(id)),
@@ -52,6 +57,19 @@ if (info && location.origin === info.server) {
     presence: g => ipcRenderer.send('native:presence', g && typeof g === 'object' ? JSON.parse(JSON.stringify(g)) : null),
     // { on, ready, connected, user, error, tries } (build 11)
     presenceStatus: () => ipcRenderer.invoke('native:presence-status'),
+    // native ports (build 17, native/host.js): a game that runs as a Windows program of its own (state(id).native).
+    // launch(id, { ticket, channel }) -> { ok } | { error }; on(fn) hears { type: state|ach|status|pile|library|close|
+    // ended|crash, game, ... }; front(id) brings its window forward; write(id, 'coop_pileback', text) after Poképile;
+    // toast(id, kind, title, text) a pop-up in its window; log(id) shows its log file in Explorer
+    game: {
+      launch: (id, o) => ipcRenderer.invoke('native:game', 'launch', String(id), { ticket: String((o && o.ticket) || ''), channel: String((o && o.channel) || '') }),
+      running: id => ipcRenderer.invoke('native:game', 'running', String(id)),
+      front: id => ipcRenderer.invoke('native:game', 'front', String(id)),
+      write: (id, name, text) => ipcRenderer.invoke('native:game', 'write', String(id), String(name), String(text)),
+      toast: (id, kind, title, text) => ipcRenderer.invoke('native:game', 'toast', String(id), String(kind || ''), String(title || ''), String(text || '')),
+      log: id => ipcRenderer.invoke('native:game', 'log', String(id)),
+      on: fn => { if (typeof fn === 'function') gameListeners.add(fn); }
+    },
     // the window's full screen (F11 / Alt+Enter do the same): isOn(), toggle(on?) (build 8)
     fullscreen: {
       isOn: () => full,
