@@ -11,7 +11,8 @@ local V = require("native.vfs")
 local O = {}
 
 local FONT = "native/Figtree.ttf"
-local ACCENT = { 0.56, 0.94, 1.0 }          -- Crystal's accent (#8ff0ff)
+local GAME = require("native.game")
+local ACCENT = GAME.accent or { 0.56, 0.94, 1.0 }   -- the game's accent (Crystal: #8ff0ff)
 local GOLD = { 0.96, 0.77, 0.26 }
 local fonts = {}
 local function font(px)
@@ -71,6 +72,7 @@ end
 
 -- ---- every frame: what the game and the app left in the files
 function O.update()
+  O.afterResize()
   local t = file("coop_chatlog")
   if t and t ~= chat.lastText then
     chat.lastText = t
@@ -173,6 +175,23 @@ local function backspace(s)
 end
 local function utf8len(s) local _, n = s:gsub("[^\128-\191]", "") return n end
 
+-- full screen on and off (F11, Alt+Enter); the game hears it as a resize, the way a dragged window is
+function O.fullscreen()
+  if not (love.window and love.window.setFullscreen) then return end
+  local on = not love.window.getFullscreen()
+  if pcall(love.window.setFullscreen, on, "desktop") then O.resizeIn = 2 end
+end
+-- (a frame or two later, when the window has its new size: told to the game like a dragged window's resize)
+function O.afterResize()
+  if not O.resizeIn then return end
+  O.resizeIn = O.resizeIn - 1
+  if O.resizeIn > 0 then return end
+  O.resizeIn = nil
+  local w, h = love.graphics.getDimensions()
+  print(("[native] full screen %s: %dx%d"):format(tostring(love.window.getFullscreen()), w, h))
+  love.event.push("resize", w, h)
+end
+
 -- ---- input: the overlay's keys and clicks never reach the game
 function O.input(handlers)
   local kp, kr, ti, mp, mr = handlers.keypressed, handlers.keyreleased, handlers.textinput, handlers.mousepressed, handlers.mousereleased
@@ -181,6 +200,13 @@ function O.input(handlers)
     return k and (k.isDown("lctrl", "rctrl", "lalt", "ralt", "lgui", "rgui")) or false
   end
   handlers.keypressed = function(key, scancode, isrepeat, ...)
+    -- F11 or Alt+Enter: full screen and back, as in the app and on the web (the window's own, like the game's
+    -- BORDERLESS video mode: the desktop's size, no mode change)
+    if (key == "f11" or ((key == "return" or key == "kpenter") and love.keyboard.isDown("lalt", "ralt"))) then
+      if not isrepeat then O.fullscreen() end
+      O.swallowFs = key
+      return
+    end
     if O.stopped then return kp and kp(key, scancode, isrepeat, ...) end
     if rom.state ~= "" or rom.progress then
       if rom.state == "need" and not isrepeat then
@@ -208,6 +234,7 @@ function O.input(handlers)
     if kp then return kp(key, scancode, isrepeat, ...) end
   end
   handlers.keyreleased = function(key, ...)
+    if O.swallowFs == key then O.swallowFs = nil return end
     if chat.swallowUp == key then chat.swallowUp = nil return end
     if chat.typing or rom.state ~= "" then return end
     if kr then return kr(key, ...) end
@@ -233,6 +260,11 @@ function O.input(handlers)
     end
     if rom.state ~= "" then return end
     if mp then return mp(x, y, b, ...) end
+  end
+  local mm = handlers.mousemoved
+  handlers.mousemoved = function(x, y, ...)
+    O.mouseAt = now()
+    if mm then return mm(x, y, ...) end
   end
   handlers.mousereleased = function(...)
     if hits.down then hits.down = nil return end
@@ -261,9 +293,10 @@ local function drawRom(s, W, H)
   local x, y = math.floor((W - cw) / 2), math.floor(H * 0.26)
   love.graphics.setColor(ACCENT)
   love.graphics.setFont(f1)
-  local title = rom.progress and "Reading your Pokémon Crystal ROM…"
-    or rom.state == "looking" and "Looking for your Pokémon Crystal ROM…"
-    or "Procedural Crystal needs your Pokémon Crystal ROM"
+  local R = GAME.rom or {}
+  local title = rom.progress and ("Reading your " .. R.game .. " ROM…")
+    or rom.state == "looking" and ("Looking for your " .. R.game .. " ROM…")
+    or (GAME.title .. " needs your " .. R.game .. " ROM")
   love.graphics.printf(title, x, y, cw, "left")
   y = y + f1:getHeight() * (math.ceil(f1:getWidth(title) / cw) + 0.6)
   love.graphics.setFont(f2)
@@ -278,7 +311,7 @@ local function drawRom(s, W, H)
     return
   end
   local text = rom.state == "looking" and "Checking the ROMs folder."
-    or "A clean Pokémon Crystal (.gbc), or a .zip with it inside. Put it in the ROMs folder (Documents\\armeniabot Activities\\ROMs) and the game finds it from now on, or pick the file. It stays on this PC: nothing is uploaded."
+    or R.what .. " Put it in the ROMs folder (Documents\\armeniabot Activities\\ROMs) and the game finds it from now on, or pick the file. It stays on this PC: nothing is uploaded."
   local _, lines = f2:getWrap(text, cw)
   love.graphics.printf(text, x, y, cw, "left")
   y = y + f2:getHeight() * (#lines + 1)
@@ -357,6 +390,46 @@ local function drawChat(s, W, H)
       end
     end
   end
+end
+
+-- the FULL SCREEN button (every native port; benpaq 2026-12-06): top left, there while the mouse moves, gone a few
+-- seconds after it stops (like the web page's back button). F11 and Alt+Enter do the same.
+local function drawFullscreen(s, W, H)
+  local t = now()
+  local idle = t - (O.mouseAt or -100)
+  local a = idle < 2.5 and 1 or math.max(0, 1 - (idle - 2.5) / 0.4)
+  if a <= 0 then return end
+  local f = font(16 * s)
+  local on = love.window.getFullscreen()
+  local label = on and "EXIT FULL SCREEN  (F11)" or "FULL SCREEN  (F11)"
+  local pad = math.floor(10 * s)
+  local w, h = f:getWidth(label) + pad * 2 + 20 * s, f:getHeight() + pad * 1.2
+  local x, y = math.floor(10 * s), math.floor(10 * s)
+  love.graphics.setColor(0.03, 0.05, 0.07, 0.72 * a)
+  rect("fill", x, y, w, h, h / 2)
+  love.graphics.setColor(1, 1, 1, 0.25 * a)
+  love.graphics.setLineWidth(math.max(1, s))
+  rect("line", x, y, w, h, h / 2)
+  -- (the four corners icon)
+  local ix, iy, c = x + pad, y + h / 2 - 6.5 * s, 13 * s
+  local k = 4.5 * s
+  love.graphics.setColor(ACCENT[1], ACCENT[2], ACCENT[3], a)
+  love.graphics.setLineWidth(math.max(1, 1.6 * s))
+  if on then
+    love.graphics.line(ix + k, iy, ix + k, iy + k, ix, iy + k)
+    love.graphics.line(ix + c - k, iy, ix + c - k, iy + k, ix + c, iy + k)
+    love.graphics.line(ix, iy + c - k, ix + k, iy + c - k, ix + k, iy + c)
+    love.graphics.line(ix + c, iy + c - k, ix + c - k, iy + c - k, ix + c - k, iy + c)
+  else
+    love.graphics.line(ix, iy + k, ix, iy, ix + k, iy)
+    love.graphics.line(ix + c - k, iy, ix + c, iy, ix + c, iy + k)
+    love.graphics.line(ix, iy + c - k, ix, iy + c, ix + k, iy + c)
+    love.graphics.line(ix + c - k, iy + c, ix + c, iy + c, ix + c, iy + c - k)
+  end
+  love.graphics.setFont(f)
+  love.graphics.setColor(0.92, 0.95, 0.98, a)
+  love.graphics.print(label, math.floor(ix + c + 7 * s), math.floor(y + (h - f:getHeight()) / 2))
+  hits[#hits + 1] = { x = x, y = y, w = w, h = h, fn = O.fullscreen }
 end
 
 local function drawBadges(s, W, H)
@@ -452,6 +525,7 @@ function O.draw()
       drawChat(s, W, H)
       drawBadges(s, W, H)
     end
+    if not O.stopped and love.window and love.window.getFullscreen then drawFullscreen(s, W, H) end
     drawToasts(s, W, H)
   end)
   love.graphics.pop()

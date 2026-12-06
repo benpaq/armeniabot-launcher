@@ -1,4 +1,4 @@
--- Procedural Crystal, native: the line to the armeniabot Activities app.
+-- The native ports (Procedural Crystal, Custom Emerald): the line to the armeniabot Activities app.
 --
 -- The app starts the game and listens on 127.0.0.1 (a port and a one-time key in the environment). Everything the web
 -- page used to do for the game happens in the app: the save to and from the bot, the link to the other players, the
@@ -28,7 +28,7 @@ function B.connect(port, key, timeout)
   c:settimeout(0)
   sock = c
   B.up = true
-  B.send("H", "crystal", key or "")
+  B.send("H", (require("native.game").id or "game"), key or "")
   return true
 end
 

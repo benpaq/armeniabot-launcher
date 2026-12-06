@@ -17,11 +17,24 @@ const crypto = require('crypto');
 const PKG_NAME = /^[a-z0-9_-]{1,40}\.data$/;
 const UUID = /^[0-9a-f]{20}$/;
 
-// the PACKAGES list in game.js: [{ name, uuid, size, files: [[path, start, end], ...] }]
+// the PACKAGES list in game.js: [{ name, uuid, size, files: [[path, start, end], ...] }]. Crystal's loader lists
+// several packages, each with the sha256 of its bytes as its version; a plain love.js loader (Custom Emerald's) has one,
+// game.data, described by loadPackage({ files: [{ filename, start, end }], remote_package_size, package_uuid }): its
+// version is its uuid (new on every repack), and there is no hash to check, only the size.
 function parsePackages(js) {
-  const m = /var PACKAGES = (\[.*?\]);\n/s.exec(String(js || ''));
-  if (!m) throw new Error('The bot\'s game.js has no package list.');
-  const list = JSON.parse(m[1]);
+  js = String(js || '');
+  const m = /var PACKAGES = (\[.*?\]);\n/s.exec(js);
+  const one = !m && /loadPackage\((\{"(?:package_uuid|files)".*?\})\);\s*\n/s.exec(js);
+  if (!m && !one) throw new Error('The bot\'s game.js has no package list.');
+  let list;
+  if (m) list = JSON.parse(m[1]);
+  else {
+    const meta = JSON.parse(one[1]);
+    const uuid = String(meta.package_uuid || '').toLowerCase();
+    if (!/^[0-9a-f-]{36}$/.test(uuid) || !Array.isArray(meta.files)) throw new Error('The bot\'s game.js has a package this app doesn\'t understand.');
+    list = [{ name: 'game.data', uuid: uuid.replace(/-/g, '').slice(0, 20), size: Number(meta.remote_package_size), plain: true,
+      files: meta.files.map(f => [String(f && f.filename), Number(f && f.start), Number(f && f.end)]) }];
+  }
   if (!Array.isArray(list) || !list.length) throw new Error('The bot\'s game.js lists no packages.');
   for (const p of list) {
     if (!p || !PKG_NAME.test(String(p.name)) || !UUID.test(String(p.uuid)) || !(p.size > 0) || !Array.isArray(p.files)) {
@@ -67,7 +80,8 @@ function treeStamp(dir) {
 
 // base: the game's address on the bot, ending in / (https://play.armeniabot.com/crystal/)
 // cacheDir: where packages and the unpacked game live (<userData>/native/crystal)
-// shimDir: the app's native layer for this game
+// shimDir: the app's native layer for this game: a folder, or a list of them copied in order (native/common, then
+//   the game's own, native/<id>)
 // progress({ step, done, total }): for the library's tile
 async function prepareGame({ base, fetch, cacheDir, shimDir, log = console, progress = () => {} }) {
   progress({ step: 'list', done: 0, total: 0 });
@@ -81,8 +95,9 @@ async function prepareGame({ base, fetch, cacheDir, shimDir, log = console, prog
   const blobs = {};
   for (const p of list) {
     const file = path.join(pkgDir, `${p.name}-${p.uuid}`);
+    const good = b => b.length === p.size && (p.plain || sha20(b) === p.uuid);
     let buf = null;
-    try { buf = fs.readFileSync(file); if (buf.length !== p.size || sha20(buf) !== p.uuid) buf = null; } catch { buf = null; }
+    try { buf = fs.readFileSync(file); if (!good(buf)) buf = null; } catch { buf = null; }
     if (!buf) {
       const got = await fetch(`${base}${p.name}?v=${p.uuid}`);
       if (!got.ok) throw new Error(`Couldn't download ${p.name} from the bot (${got.status}).`);
@@ -100,7 +115,7 @@ async function prepareGame({ base, fetch, cacheDir, shimDir, log = console, prog
         }
         buf = Buffer.concat(parts);
       } else buf = Buffer.from(await got.arrayBuffer());
-      if (buf.length !== p.size || sha20(buf) !== p.uuid) throw new Error(`${p.name} from the bot was damaged on the way. Try again.`);
+      if (!good(buf)) throw new Error(`${p.name} from the bot was damaged on the way. Try again.`);
       fs.writeFileSync(file + '.part', buf);
       fs.renameSync(file + '.part', file);
       log.info && log.info('[native] downloaded', p.name, p.uuid, buf.length);
@@ -110,7 +125,8 @@ async function prepareGame({ base, fetch, cacheDir, shimDir, log = console, prog
     progress({ step: 'download', done, total });
   }
   // the unpacked game: one folder per set of package versions + native layer
-  const stamp = crypto.createHash('sha256').update(list.map(p => `${p.name}:${p.uuid}`).join('|') + '|' + treeStamp(shimDir)).digest('hex').slice(0, 16);
+  const shims = Array.isArray(shimDir) ? shimDir : [shimDir];
+  const stamp = crypto.createHash('sha256').update(list.map(p => `${p.name}:${p.uuid}`).join('|') + '|' + shims.map(treeStamp).join('|')).digest('hex').slice(0, 16);
   const runRoot = path.join(cacheDir, 'run');
   const runDir = path.join(runRoot, stamp);
   if (!fs.existsSync(path.join(runDir, '.ready'))) {
@@ -127,7 +143,7 @@ async function prepareGame({ base, fetch, cacheDir, shimDir, log = console, prog
     }
     // the web build's own start stays, as conf_web.lua; the native layer's goes in its place
     if (fs.existsSync(path.join(tmp, 'conf.lua'))) fs.renameSync(path.join(tmp, 'conf.lua'), path.join(tmp, 'conf_web.lua'));
-    copyTree(shimDir, tmp);
+    for (const d of shims) copyTree(d, tmp);
     fs.writeFileSync(path.join(tmp, '.ready'), JSON.stringify({ at: new Date().toISOString(), packages: list.map(p => `${p.name}?v=${p.uuid}`) }));
     fs.rmSync(runDir, { recursive: true, force: true });
     fs.renameSync(tmp, runDir);

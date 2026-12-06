@@ -49,8 +49,16 @@
     },
     "extraResources": [
       {
+        "from": "native/common",
+        "to": "native/common"
+      },
+      {
         "from": "native/crystal",
         "to": "native/crystal"
+      },
+      {
+        "from": "native/creator",
+        "to": "native/creator"
       },
       {
         "from": "native/love",
