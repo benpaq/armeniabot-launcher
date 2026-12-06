@@ -30,12 +30,12 @@ jobs:
           cache: npm
       - name: Install
         run: npm ci
+      - name: Get LÖVE 11.5 for the native ports (checked against its sha256)
+        run: node scripts/fetch-love.js
       - name: Test
         run: npm test
       - name: Stamp the build number
         run: node scripts/stamp.js ${{ github.run_number }}
-      - name: Get LÖVE 11.5 for the native ports (checked against its sha256)
-        run: node scripts/fetch-love.js
       - name: Build the app (a folder, not a self-extracting single exe)
         run: npx electron-builder --win dir --x64 --publish never
       - name: Build the installer

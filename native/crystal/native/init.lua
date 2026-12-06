@@ -55,10 +55,11 @@ function N.afterConf()
   local conf = love.conf
   love.conf = function(t)
     if conf then conf(t) end
+    t.console = false
+    if not t.window then return end                   -- (no window: the app's own test of this layer)
     t.window.title = N.title
     if love.filesystem.getInfo("native/icon.png") then t.window.icon = "native/icon.png" end
     t.window.width, t.window.height = 960, 864        -- 6x the Game Boy screen; the game scales to any size
-    t.console = false
   end
   -- the web conf wraps require (its module patches run on every require); this goes round it, once more
   local inner = require
