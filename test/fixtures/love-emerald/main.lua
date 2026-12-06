@@ -10,6 +10,8 @@ function love.update(dt)
     local front = rd("/tmp/creator/" .. pack.mons[1].id .. "/front.rgba")
     print(("seen mons=%d starters=%d front=%d icon=%d wipe=%s"):format(#pack.mons, #pack.starters, front and #front or 0,
       #(rd("/tmp/creator/" .. pack.mons[1].id .. "/icon.rgba") or ""), tostring(rd("/tmp/creator/wipe.txt"))))
+    print("seen cloud=" .. tostring(rd("/tmp/coop_cloud")))
+    wr("/tmp/coop_cloudsave", "return { meta = { savedAt = 2 } }")       -- (an in-game SAVE: up it goes)
     wr("/tmp/creator_toast", "Make a Pokémon for this grass first")
     wr("/tmp/creator_where", "LITTLEROOT TOWN")
     step = 1

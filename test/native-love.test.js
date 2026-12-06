@@ -72,8 +72,11 @@ test('Custom Emerald on the real LÖVE: creations in, a note out, START > QUIT',
     if (p === 'game.data') return res.end(blob);
     if (p === 'bundle') return res.end(JSON.stringify(bundle));
     if (p === 'config.json') return res.end('{}');
+    if (p === 'save' && req.method === 'GET') return res.end('return { meta = { savedAt = 1 } }');
+    if (p === 'save' && req.method === 'POST') { let s = ''; req.on('data', d => (s += d)); req.on('end', () => { saves.push(s); res.end('ok'); }); return; }
     res.writeHead(404); res.end();
   });
+  const saves = [];
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'eml-'));
   const events = [];
@@ -95,6 +98,8 @@ test('Custom Emerald on the real LÖVE: creations in, a note out, START > QUIT',
   srv.close();
   const log = fs.readFileSync(c.logFile, 'utf8');
   assert.match(log, /seen mons=10 starters=3 front=16384 icon=8192 wipe=2/, log.slice(-2000));
+  assert.match(log, /seen cloud=return \{ meta = \{ savedAt = 1 \} \}/, 'the bot\'s save went in before the start');
+  assert.deepStrictEqual(saves, ['return { meta = { savedAt = 2 } }'], 'the game\'s save went up before the window closed');
   assert.ok(events.some(e => e.type === 'close'));
   const end = events.find(e => e.type === 'ended');
   assert.ok(!end.error && !end.crashed, JSON.stringify(end) + '\n' + log.slice(-2000));
