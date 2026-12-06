@@ -4,6 +4,7 @@
 #   android-latest    a fixed link for downloads.armeniabot.com:
 #     https://github.com/benpaq/armeniabot-launcher-releases/releases/download/android-latest/armeniabot-Activities.apk
 # Neither is marked "latest" (that's the PC app's installer, which the PC updater reads).
+# Its notes are android/CHANGES.txt: RULE, rewrite it in plain words with every Android build.
 # Then a real Android emulator opens it and takes screenshots (printed into the log, android/ci/shots.sh).
 name: Android app
 on:
@@ -67,7 +68,8 @@ jobs:
           token: ${{ secrets.RELEASES_TOKEN }}
           tag_name: android-${{ github.run_number }}
           name: armeniabot Activities for Android, build ${{ github.run_number }}
-          body: ${{ github.event.head_commit.message || 'A new build.' }}
+          # (plain words for the app's "What's new" and the downloads page: android/CHANGES.txt, updated with every build)
+          body_path: android/CHANGES.txt
           make_latest: false
           files: armeniabot-Activities.apk
       - name: Publish (android-latest, the fixed download link)
@@ -79,6 +81,7 @@ jobs:
           tag_name: android-latest
           name: armeniabot Activities for Android (newest)
           body: The newest Android build is android-${{ github.run_number }}. This link always has the newest one.
+          # (softprops keeps an old body unless told: this one is fixed text anyway)
           make_latest: false
           overwrite_files: true
           files: armeniabot-Activities.apk

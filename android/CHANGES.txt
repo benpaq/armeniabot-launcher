@@ -1,0 +1,4 @@
+The armeniabot game library on your Android phone, the same as in Discord and on the web. Sign in with Discord.
+ArmeniamonDaily and PVP Battles are ready. The other games say "Not available yet" for now.
+Daily reminder: SETTINGS > Daily reminder, and pick the time. Tap the notification to go straight to the Daily.
+The app checks for updates when it opens. SETTINGS > Check for updates checks now.
