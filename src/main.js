@@ -8,7 +8,7 @@
 // (packs.json, packs.js); the page (web/main.js on the bot) shows "Not available yet" on the rest, and INSTALL /
 // UNINSTALL on the ones that are (a game's own files then come from this PC: serve()). The player's ROMs go in
 // Documents\armeniabot Activities\ROMs (local.js), where the games can read them.
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, net, protocol, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, session, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { SERVER, RELEASES_REPO, SETUP_FILE, SIGN_IN_HOSTS, CATALOG_URL, ROM_FOLDER_NAME } = require('./config');
@@ -20,6 +20,7 @@ const { createPresence } = require('./presence');
 const { createUpdateWindow } = require('./updatewin');
 const { whatsNew } = require('./changelog');
 const { tidyDesktop } = require('./shortcut');
+const { createNative } = require('./native/host');
 
 const BUILD = (() => { try { return Number(require('./build.json').build) || 0; } catch { return 0; } })();
 const PORTED = (() => { try { return require('./ported.json'); } catch { return { games: {} }; } })();
@@ -30,7 +31,8 @@ app.setAppUserModelId('com.armeniabot.activities');
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 
 let win = null;
-let packs = null, roms = null, settings = null, presence = null;
+let packs = null, roms = null, settings = null, presence = null, native = null;
+let quitting = false, hiddenForGame = false;
 
 // The browser's name, as a plain Chrome's (Discord's sign-in page treats unknown browsers worse)
 app.userAgentFallback = app.userAgentFallback.replace(/ Electron\/\S+/, '').replace(/ armeniabot\S*\/\S+/gi, '');
@@ -86,7 +88,12 @@ function createWindow() {
   if (st.max) win.maximize();
   if (st.full) win.setFullScreen(true);
   win.once('ready-to-show', () => win.show());
-  win.on('close', saveState);
+  win.on('close', e => {
+    saveState();
+    // a native game still running (its own window): the library steps out of sight instead, so the game keeps its
+    // achievements, Poképile and Discord status; the app closes when the game does
+    if (!quitting && native && native.anyRunning()) { e.preventDefault(); hiddenForGame = true; win.hide(); }
+  });
   win.on('closed', () => { win = null; });
   // the library's FULL SCREEN button shows which it is
   const told = () => { if (win && !win.isDestroyed()) win.webContents.send('native:fullscreen', win.isFullScreen()); };
@@ -193,6 +200,21 @@ ipcMain.handle('native:fullscreen', (e, on) => {
   return win.isFullScreen();
 });
 ipcMain.handle('native:install', (e, id) => (fromLibrary(e) ? packs.install(String(id)) : null));
+// a native port (native/host.js): start it with the bot's pass, bring it forward, hand it a file (Poképile closed) or a
+// pop-up (an achievement)
+ipcMain.handle('native:game', async (e, op, id, a, b, c) => {
+  if (!fromLibrary(e) || !native) return null;
+  id = String(id || '');
+  if (op === 'launch') {
+    try { return await native.launch(id, { ticket: String((a && a.ticket) || ''), channel: String((a && a.channel) || '') }); } catch (err) { return { error: err.message || String(err) }; }
+  }
+  if (op === 'running') return native.running(id);
+  if (op === 'front') { native.front(id); return true; }
+  if (op === 'write') { native.write(id, String(a || ''), String(b || '').slice(0, 4096)); return true; }
+  if (op === 'toast') { native.toast(id, String(a || ''), String(b || ''), String(c || '')); return true; }
+  if (op === 'log') { const f = native.logFile(id); if (f) shell.showItemInFolder(f); return !!f; }
+  return null;
+});
 ipcMain.handle('native:uninstall', (e, id) => (fromLibrary(e) ? packs.uninstall(String(id)) : null));
 // a file the player picked in the PC's own picker (any folder: they chose it), for the game that asked
 function readPicked(full) {
@@ -229,6 +251,7 @@ app.whenReady().then(() => {
   settings = createSettings(app.getPath('userData'), all => {
     if (win && !win.isDestroyed()) win.webContents.send('native:settings', all);
     if (presence) presence.refresh();
+    if (packs) sendGames();          // (a game's "browser version" setting changes how it runs)
   });
   // (what it did goes to %APPDATA%\armeniabot Activities\presence.log, kept small)
   const plog = path.join(app.getPath('userData'), 'presence.log');
@@ -242,8 +265,18 @@ app.whenReady().then(() => {
   const plogger = { info: (...a) => pwrite(...a), warn: (...a) => { const t = a.join(' '); if (t !== plast) { plast = t; pwrite(...a); } } };
   presence = createPresence({ getClientId: clientId, enabled: () => !!settings.get('richPresence'), server: SERVER_ORIGIN, log: plogger });
   presence.start();
-  packs = createPacks({ dir: app.getPath('userData'), net, bundled: PORTED, catalogUrl: CATALOG_URL, onChange: sendGames });
+  packs = createPacks({ dir: app.getPath('userData'), net, bundled: PORTED, catalogUrl: CATALOG_URL, onChange: sendGames,
+    // a native port runs instead of the browser version, unless packs.json switches it off ("native": false) or the
+    // player picked the browser version in SETTINGS (crystalBrowser)
+    native: (id, g) => native.has(id) && !(g && g.nativeOff) && !settings.get(`${id}Browser`) });
   roms = createRoms(path.join(app.getPath('documents'), 'armeniabot Activities', ROM_FOLDER_NAME));
+  native = createNative({ app, net, nativeImage, dialog, shell, roms, server: SERVER, userAgent: app.userAgentFallback,
+    getWindow: () => win,
+    send: ev => {
+      if (ev.type === 'library' || ev.type === 'pile' || ev.type === 'crash') hiddenForGame = false;   // (the library is back on screen)
+      if (win && !win.isDestroyed()) win.webContents.send('native:game-event', ev);
+      if (ev.type === 'ended' && hiddenForGame) app.quit();
+    } });
   serve();
   permissions();
   createWindow();
@@ -279,4 +312,16 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => app.quit());
-app.on('before-quit', () => { if (presence) presence.stop(); });
+app.on('before-quit', e => {
+  // a native game still running: it saves to the bot and closes first (a few seconds at most)
+  if (!quitting && native && native.anyRunning()) {
+    e.preventDefault();
+    quitting = true;
+    native.stopAll();
+    const t0 = Date.now();
+    const wait = setInterval(() => { if (!native.anyRunning() || Date.now() - t0 > 9000) { clearInterval(wait); app.quit(); } }, 200);
+    return;
+  }
+  quitting = true;
+  if (presence) presence.stop();
+});

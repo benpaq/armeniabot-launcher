@@ -14,6 +14,9 @@
 // downloads it (checked against size + sha256) into <userData>/games/<id>/<version>/; from then on the window gets that
 // game's files from the PC instead of the bot (see serve() in main.js), except its .html pages, which always come
 // from the bot so they stay current. Uninstalling deletes the folder. Saves are on the bot either way.
+// A game the app has a native port of (native/host.js: Procedural Crystal, 2026-12-06) says native: true in its state,
+// and the library starts that instead of the web page; "native": false on its packs.json entry switches the port off
+// for everyone (the browser version plays again) without a new app build.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -25,8 +28,8 @@ function cleanCatalog(raw) {
   const games = raw && typeof raw === 'object' ? raw.games || {} : {};
   for (const [id, g] of Object.entries(games)) {
     if (!ID.test(id) || !g || typeof g !== 'object') continue;
-    if (g.online) { out[id] = { id, online: true, title: String(g.title || ''), rom: !!g.rom }; continue; }
-    if (g.builtin) { out[id] = { id, builtin: true, title: String(g.title || '') }; continue; }
+    if (g.online) { out[id] = { id, online: true, title: String(g.title || ''), rom: !!g.rom, nativeOff: g.native === false }; continue; }
+    if (g.builtin) { out[id] = { id, builtin: true, title: String(g.title || ''), nativeOff: g.native === false }; continue; }
     const version = Number(g.version);
     const prefix = String(g.prefix || '');
     if (!Number.isInteger(version) || version < 1 || !/^\/[a-z0-9][a-z0-9_-]*\/$/i.test(prefix)) continue;
@@ -43,7 +46,7 @@ function safeRel(name) {
   return parts.join('/');
 }
 
-function createPacks({ dir, net, bundled, catalogUrl, log = console, onChange = () => {} }) {
+function createPacks({ dir, net, bundled, catalogUrl, log = console, onChange = () => {}, native = () => false }) {
   const root = path.join(dir, 'games');
   const statePath = path.join(root, 'installed.json');
   fs.mkdirSync(root, { recursive: true });
@@ -75,11 +78,12 @@ function createPacks({ dir, net, bundled, catalogUrl, log = console, onChange = 
     return catalog;
   }
 
+  const isNative = (id, g) => { try { return !!native(id, g); } catch { return false; } };
   function state(id) {
     const g = catalog[id];
     if (!g) return { ported: false };
-    if (g.builtin) return { ported: true, builtin: true, installed: true };
-    if (g.online) return { ported: true, builtin: false, online: true, size: 0, version: 0, rom: g.rom, installed: !!installed[id], installedVersion: 0, update: false, busy: false, progress: 0, error: '' };
+    if (g.builtin) return { ported: true, builtin: true, installed: true, native: isNative(id, g) };
+    if (g.online) return { ported: true, builtin: false, online: true, size: 0, version: 0, rom: g.rom, installed: !!installed[id], installedVersion: 0, update: false, busy: false, progress: 0, error: '', native: isNative(id, g) };
     const have = installed[id];
     const w = work[id];
     return {

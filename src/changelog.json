@@ -1,6 +1,12 @@
 {
   "about": "What each build of the app brought, in plain words. Shown once after an update (changelog.js): every build newer than the one this PC had. Add the next build's entry here with its changes.",
   "builds": {
+    "17": [
+      "Procedural Crystal is a native PORT now: its own Windows program (no browser), opening in a window of its own. It's the same game as in Discord and on the web, the files come from the bot every time so it's always the same build, and your save is the same one on the bot.",
+      "The first time, Crystal finds your Pokémon Crystal ROM in the ROMs folder by itself (a .gbc, or a .zip with it inside), or you pick the file. Chat with T, your ping in the corner, achievements and Poképile from the in-game PC all work there too.",
+      "Every game now says clearly how it runs here: a gold PORT badge (made for the PC) or a blue WEB badge (the web version in the app's built-in browser), under its cover and above its name.",
+      "SETTINGS: you can still play Procedural Crystal as the WEB version if you'd rather."
+    ],
     "16": [
       "New app icon: the round gold guy from the loading screen, in place of the Poké Ball (taskbar, desktop shortcut, installer and the app window)."
     ],

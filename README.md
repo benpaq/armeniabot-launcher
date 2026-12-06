@@ -29,6 +29,33 @@ play.armeniabot.com, because it shows that same library page from the bot.
 - **Settings** (build 8, `src/settings.js`, `%APPDATA%\armeniabot Activities\settings.json`), from the library's SETTINGS button: show or hide the games that aren't in the app yet, and whether updates put the desktop shortcut back (off = the updater runs the installer with `/MERGETASKS=!desktopicon`).
 - **Discord rich presence** (build 9, `src/presence.js`, setting `richPresence`, on by default): the library page tells the app what is open (`armeniaNative.presence({ id, title, details, state, image, icon })`, from `pollLive`), and the app shows it through the Discord client's local pipe (`discord-ipc-0..9`), with the bot's application id from `/config.json`. No Discord open: it tries again every 20 s.
 
+## Native ports (build 17): Procedural Crystal
+
+A native port is a game that runs as a Windows program of its own instead of its web page in the app's browser. The
+library marks every game **PORT** (gold) or **WEB** (blue) under its cover and in the spotlight (`g.runs` in the bot's
+`web/launcher.js`, set from `state(id).native`).
+
+- **Procedural Crystal** is gen1recomp, a LÖVE 11.5 Lua game; the web runs it with love.js. The app runs the same Lua on
+  the real LÖVE 11.5 for Windows (`native/love/`, fetched by `scripts/fetch-love.js` from LÖVE's GitHub release and
+  checked against its sha256; not in git). Same seed = the same world on both (checked chunk by chunk, 2026-12-06).
+- **Always the bot's build:** every start reads the bot's `/crystal/game.js` package list and downloads only the
+  packages that changed (`src/native/gamefiles.js`) into `%APPDATA%\armeniabot Activities\native\crystal\`, then
+  unpacks them with the native layer on top. A new Crystal build on the bot reaches the PC with no app update.
+- **The native layer** (`native/crystal/`, shipped in the app): `conf.lua` runs the web build's own conf (kept as
+  `conf_web.lua`) after putting the web build's `/tmp` files in memory (`native/vfs.lua`) and opening a local line to the
+  app (`native/bridge.lua`, 127.0.0.1 + a one-time key). `native/overlay.lua` draws what the page drew: chat box (T),
+  ping badge, the ROM screen, pop-ups.
+- **The page's job, done by the app** (`src/native/crystal.js`, a port of the game page's script): world list, the
+  save from and to the bot (same rules as build 168: an unreachable bot never overwrites or deletes it), the co-op
+  WebSocket (POST when it's down), Discord pictures, cries, crash report, cave cache, ROM from the ROMs folder (.gbc or
+  .zip) or the PC's picker. LÖVE keeps its local save in `%APPDATA%\LOVE\armeniabot-crystal-<discord id>`.
+- **The library** (Crystal's `games/crystal/tile.js` on the bot) asks the bot for the usual pass and calls
+  `armeniaNative.game.launch('crystal', { ticket })`; it hears achievements, the player card, Poképile and START >
+  LIBRARY back (`armeniaNative.game.on`). Test builds (DUNGEON TEST) stay on the web version.
+- **Switches:** SETTINGS "Procedural Crystal: play the WEB version" (`crystalBrowser`), or `"native": false` on the
+  game's `packs.json` entry turns the port off for everyone without an app build.
+- The game's log: `%APPDATA%\armeniabot Activities\native\crystal\crystal-native.log`.
+
 ## Releases and updates
 
 The update offer, its download progress, "you have the newest version" and update errors show in the app's own small window (`src/updatewin.js`, `src/update.html`, `src/update-preload.js`, build 12) in the library's look, not Windows message boxes. The release text (the commit message) is shown as "What's new" without its attribution lines.
@@ -65,4 +92,6 @@ npm test
 npm start                                   # opens the real library
 ARMENIABOT_SERVER=http://localhost:8120 npm start   # a local test copy of the bot instead
 ARMENIABOT_CATALOG=http://localhost:8120/test/packs.json npm start   # a test list of games ready in the app
+node scripts/fetch-love.js                  # LÖVE 11.5 for the native ports (the build does this too)
+ARMENIABOT_LOVE=/path/to/love npm start     # another LÖVE (e.g. Linux) for the native ports
 ```
