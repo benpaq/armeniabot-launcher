@@ -1,6 +1,6 @@
 // window.armeniaNative for the bot's library page (play.armeniabot.com) inside the Android app: the same thing the PC
 // app's preload.js gives it, so the page knows which games are ready here. Talks to the app through ArmeniaAndroid
-// (a web message listener the app only gives pages from the bot). __INFO__ is filled in by MainActivity.
+// (a web message listener the app only gives pages from the bot). MainActivity fills in the info below.
 (function () {
   if (window.top !== window || window.armeniaNative) return;
   var A = window.ArmeniaAndroid;

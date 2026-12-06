@@ -36,6 +36,12 @@ adb shell am start -W -n $PKG/.MainActivity
 sleep 35
 shot 01-open
 adb shell dumpsys package $PKG | grep -E "versionCode|versionName" | head -2
+# Discord's sign-in, inside the app
+press "Sign in with Discord"
+sleep 12
+shot 01b-discord-sign-in
+adb shell input keyevent KEYCODE_BACK
+sleep 5
 # the Daily reminder, as it shows
 adb shell am start -n $PKG/.MainActivity --ez test_reminder true
 sleep 4
