@@ -117,7 +117,9 @@ public class MainActivity extends Activity {
   private void handle(Intent i) {
     if (i == null) return;
     // (a test hook for the emulator screenshots: show the Daily reminder now)
-    if (i.getBooleanExtra("test_reminder", false)) { i.removeExtra("test_reminder"); Reminder.show(this); }
+    if (i.getBooleanExtra("test_reminder", false)) { i.removeExtra("test_reminder"); Reminder.show(this, false); }
+    // (and the real path: ask the bot first, then show it unless today's Daily is finished)
+    if (i.getBooleanExtra("test_reminder_check", false)) { i.removeExtra("test_reminder_check"); Reminder.checkThenShow(this, null); }
     String open = i.getStringExtra(EXTRA_OPEN);
     if (open == null) return;
     i.removeExtra(EXTRA_OPEN);
@@ -179,6 +181,7 @@ public class MainActivity extends Activity {
     switch (cmd) {
       case "open": openExternal(args.optString(0)); break;
       case "update": updater.check(true); break;
+      case "remindKey": Settings.setRemindKey(this, args.optString(0, null)); break;
       case "set": {
         String key = args.optString(0);
         Object value = args.opt(1);

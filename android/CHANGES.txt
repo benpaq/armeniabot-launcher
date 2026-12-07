@@ -1,5 +1,3 @@
-New app icon: the round gold guy from the loading screen, in place of the Poké Ball. The Daily reminder notification shows his head too.
-The armeniabot game library on your Android phone, the same as in Discord and on the web. Sign in with Discord.
-ArmeniamonDaily and PVP Battles are ready. The other games say "Not available yet" for now.
-Daily reminder: SETTINGS > Daily reminder, and pick the time. Tap the notification to go straight to the Daily.
-The app checks for updates when it opens. SETTINGS > Check for updates checks now.
+The Daily reminder now only comes on days you haven't finished the ArmeniamonDaily yet. Before it goes off, the app asks the bot, so playing on your PC or in Discord counts too.
+If you started today's battle but didn't finish it, the reminder says your battle is still going.
+Open the library in the app once after updating, so it can check for you. If the bot can't be reached, the reminder still comes.
