@@ -72,6 +72,10 @@
     "20": [
       "The update window stays still while a new build downloads (it used to creep down the screen as the percentage went up).",
       "Pokémon Boundless saves live on the bot now: the same save on the PC app, Discord and the web, and the newest one wins."
+    ],
+    "21": [
+      "New setting: Keep running in the tray when closed (off unless you turn it on). Closing the window then keeps the app in the corner of your taskbar, by the clock, like Steam.",
+      "Right-click the tray icon for the games you played lately (with their covers), your Library, the ROMs folder, Settings, Check for updates and Exit. A click on the icon opens the library."
     ]
   }
 }

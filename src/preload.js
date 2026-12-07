@@ -23,6 +23,11 @@ if (info && location.origin === info.server) {
     const copy = JSON.parse(JSON.stringify(ev || {}));
     for (const fn of gameListeners) { try { fn(copy); } catch { /* the page's own */ } }
   });
+  // (build 21) the tray menu's asks: { cmd: 'play', id } | { cmd: 'settings' }; kept until the page listens
+  const cmdQueue = info.command ? [info.command] : [];
+  let cmdListener = null;
+  const cmdGive = () => { while (cmdListener && cmdQueue.length) { const c = cmdQueue.shift(); try { cmdListener(JSON.parse(JSON.stringify(c))); } catch { /* the page's own */ } } };
+  ipcRenderer.on('native:command', (e, c) => { if (c && typeof c === 'object') { cmdQueue.push(c); cmdGive(); } });
   contextBridge.exposeInMainWorld('armeniaNative', {
     app: 'armeniabot Activities',
     version: info.version,
@@ -70,6 +75,9 @@ if (info && location.origin === info.server) {
       log: id => ipcRenderer.invoke('native:game', 'log', String(id)),
       on: fn => { if (typeof fn === 'function') gameListeners.add(fn); }
     },
+    // the tray menu (build 21, setting trayOnClose): fn({ cmd: 'play', id }) opens that game, fn({ cmd: 'settings' })
+    // the SETTINGS box; asks made before the page was ready come once it listens
+    onCommand: fn => { if (typeof fn === 'function') { cmdListener = fn; cmdGive(); } },
     // the window's full screen (F11 / Alt+Enter do the same): isOn(), toggle(on?) (build 8)
     fullscreen: {
       isOn: () => full,
