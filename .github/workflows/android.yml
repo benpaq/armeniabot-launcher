@@ -3,6 +3,7 @@
 #   android-<run>     the app's own update check reads these (Updater.java)
 #   android-latest    a fixed link for downloads.armeniabot.com:
 #     https://github.com/benpaq/armeniabot-launcher-releases/releases/download/android-latest/armeniabot-Activities.apk
+# Only main publishes: a run started by hand on another branch builds and tests without publishing.
 # Neither is marked "latest" (that's the PC app's installer, which the PC updater reads).
 # Its notes are android/CHANGES.txt: RULE, rewrite it in plain words with every Android build.
 # Then a real Android emulator opens it and takes screenshots (printed into the log, android/ci/shots.sh).
@@ -61,7 +62,7 @@ jobs:
             armeniabot-Activities.apk
             old-build-1.apk
       - name: Publish (android-${{ github.run_number }})
-        if: steps.key.outputs.set == 'yes'
+        if: steps.key.outputs.set == 'yes' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           repository: ${{ env.RELEASES_REPO }}
@@ -73,7 +74,7 @@ jobs:
           make_latest: false
           files: armeniabot-Activities.apk
       - name: Publish (android-latest, the fixed download link)
-        if: steps.key.outputs.set == 'yes'
+        if: steps.key.outputs.set == 'yes' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           repository: ${{ env.RELEASES_REPO }}
