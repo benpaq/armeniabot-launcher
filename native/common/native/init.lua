@@ -32,6 +32,7 @@ function N.boot()
     Bridge.on.W = function(name, data) V.put("/tmp/" .. name, data) end
     Bridge.on.D = function(name) V.drop("/tmp/" .. name) end
     Bridge.on.X = function(how)        -- the app asks the game to close (START > QUIT, the app closing) or start again
+      N.appQuit = true
       if love.event then love.event.quit(how == "restart" and "restart" or nil) end
     end
     Bridge.on.F = function(how) N.window(how) end
@@ -63,10 +64,19 @@ function N.afterConf()
     t.window.width, t.window.height = GAME.width or 960, GAME.height or 864   -- (the game scales to any size)
   end
   -- the web conf wraps require (its module patches run on every require); this goes round it, once more
+  -- (and a game's own native.game may look at a module once it has loaded: GAME.loaded(name, module))
   local inner = require
+  local seen = {}
   require = function(name, ...)
     N.hook()
-    return inner(name, ...)
+    if not GAME.loaded or seen[name] then return inner(name, ...) end
+    local r = { inner(name, ...) }
+    if not seen[name] then
+      seen[name] = true
+      local ok, err = pcall(GAME.loaded, name, r[1])
+      if not ok then realPrint("[native] " .. tostring(name) .. ": " .. tostring(err)) end
+    end
+    return unpack(r)
   end
 end
 
@@ -89,6 +99,15 @@ function N.hook()
     love.event.pump = function(...)
       N.frame()
       return pump(...)
+    end
+  end
+  -- (a quit remembers whether the game starts again by itself: Pokémon Boundless's lobby does, after a game is set up)
+  if love.event and love.event.quit and not hooked.quit then
+    hooked.quit = true
+    local quit = love.event.quit
+    love.event.quit = function(how, ...)
+      N.quitHow = how
+      return quit(how, ...)
     end
   end
   if love.system and love.system.openURL and not hooked.url then
@@ -200,7 +219,9 @@ local function watchCallbacks()
     local real = q
     wrappedQuit = function(...)
       local stay = real and real(...)
-      if not stay then pcall(function() Bridge.send("Q", "", ""); Bridge.drain(1.5) end) end
+      -- (Q says how: "restart" when the game starts again by itself, "app" when the app asked, else nothing)
+      local how = N.appQuit and "app" or (N.quitHow == "restart" and "restart" or "")
+      if not stay then pcall(function() Bridge.send("Q", "", how); Bridge.drain(1.5) end) end
       return stay
     end
     rawset(love, "quit", wrappedQuit)

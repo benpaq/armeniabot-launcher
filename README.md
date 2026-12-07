@@ -29,7 +29,7 @@ play.armeniabot.com, because it shows that same library page from the bot.
 - **Settings** (build 8, `src/settings.js`, `%APPDATA%\armeniabot Activities\settings.json`), from the library's SETTINGS button: show or hide the games that aren't in the app yet, and whether updates put the desktop shortcut back (off = the updater runs the installer with `/MERGETASKS=!desktopicon`).
 - **Discord rich presence** (build 9, `src/presence.js`, setting `richPresence`, on by default): the library page tells the app what is open (`armeniaNative.presence({ id, title, details, state, image, icon })`, from `pollLive`), and the app shows it through the Discord client's local pipe (`discord-ipc-0..9`), with the bot's application id from `/config.json`. No Discord open: it tries again every 20 s.
 
-## Native ports (build 17: Procedural Crystal; build 18: Custom Emerald)
+## Native ports (build 17: Procedural Crystal; build 18: Custom Emerald; build 19: Pokémon Boundless)
 
 A native port is a game that runs as a Windows program of its own instead of its web page in the app's browser. The
 library marks every game **PORT** (gold) or **WEB** (blue) under its cover and in the spotlight (`g.runs` in the bot's
@@ -69,6 +69,19 @@ library marks every game **PORT** (gold) or **WEB** (blue) under its cover and i
   goes up. If the bot can't be asked for 70 s, the PC's own save plays and nothing goes up that time (blind). The PC's
   copy lives in `%APPDATA%\LOVE\armeniabot-emerald-<discord id>`. ROM: a clean Emerald (USA/Europe) `.gba` or a
   `.zip` with it. Switch: `creatorBrowser`.
+- **Pokémon Boundless** (`src/native/boundless.js`, build 19): the game (one plain love.js `game.data`, 70 MB) runs on
+  LÖVE, but everything around it stays **the bot's own Boundless page**, run in a window of the app
+  (`src/native/boundless-preload.js`): the lobby (saves, New game, the ROM steps, the trash), LOOK, RULES, Showdown's
+  battle rules (`sd_req` / `sd_res`), the Poképile ledger, co-op. The page sees `window.armeniaNativeGame` and uses it
+  instead of love.js: `fs` is its `Module.FS` (`/tmp/*` = the "box" the app keeps and sends to the game's in-memory
+  `/tmp`; `/home/web_user/love/g3link/*` = the player's save folder `%APPDATA%\LOVE\armeniabot-boundless-<discord id>`;
+  sync IPC, only from that window), `start()` gets the game ready and starts LÖVE (or restarts it in-process when the
+  page reloads, as it does on the web after a game is set up), `go()` lets it run, `rom(sha1)` takes a ROM from the ROMs
+  folder by its SHA-1 (`.gba` or inside a `.zip`; index cached in `rom-index.json`). The page window shows while the
+  lobby, a card or its loading screen is up and hides while you play; its SAVES / LOOK / RULES buttons are drawn by the
+  game's window (`/tmp/native_buttons`, `native:btn?id=` back). Showdown's check "on the web?" is answered yes for that
+  module only (`native/boundless/native/game.lua`, `GAME.loaded`). Closing the game's window = START > QUIT (the page
+  writes the save back, then everything closes). Switch: `boundlessBrowser`; test builds stay web.
 
 ## Releases and updates
 

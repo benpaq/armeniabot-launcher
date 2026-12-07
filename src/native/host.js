@@ -12,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const { createCrystal } = require('./crystal');
 const { createCreator } = require('./creator');
+const { createBoundless } = require('./boundless');
 
 // where the engine and the native layers are: inside the installed app (resources\native), or the repo's own
 // native\ folder when the app runs from its source (npm start; ARMENIABOT_LOVE for a LÖVE somewhere else)
@@ -54,13 +55,14 @@ function encodeFrame(nativeImage, rgba, width, height) {
   return 'data:image/jpeg;base64,' + img.toJPEG(80).toString('base64');
 }
 
-const PORTS = ['crystal', 'creator'];
+const PORTS = ['crystal', 'creator', 'boundless'];
 const ROM_FILTER = {
   crystal: { title: 'Pick your Pokémon Crystal ROM', filters: [{ name: 'Pokémon Crystal (.gbc, or a .zip with it)', extensions: ['gbc', 'gb', 'zip'] }] },
-  creator: { title: 'Pick your Pokémon Emerald ROM', filters: [{ name: 'Pokémon Emerald (.gba, or a .zip with it)', extensions: ['gba', 'zip'] }] }
+  creator: { title: 'Pick your Pokémon Emerald ROM', filters: [{ name: 'Pokémon Emerald (.gba, or a .zip with it)', extensions: ['gba', 'zip'] }] },
+  boundless: { title: 'Pick a ROM', filters: [{ name: 'Game Boy Advance ROM (.gba, or a .zip with it)', extensions: ['gba', 'zip'] }] }
 };
 
-function createNative({ app, net, nativeImage, dialog, shell, roms, server, userAgent, getWindow, send, log = console }) {
+function createNative({ app, net, nativeImage, dialog, shell, roms, server, userAgent, getWindow, send, BrowserWindow, ipcMain, log = console }) {
   const has = id => PORTS.includes(id) && fs.existsSync(loveExe(app)) && fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
     && fs.existsSync(path.join(nativeRoot(app), 'common', 'native', 'init.lua'));
   const shims = id => [path.join(nativeRoot(app), 'common'), path.join(nativeRoot(app), id)];
@@ -112,8 +114,60 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       decodeImage: url => decodeImage(nativeImage, url),
       encodeFrame: (px, w, h) => encodeFrame(nativeImage, px, w, h),
       emit, log
+    }),
+    // Pokémon Boundless: the game on LÖVE, and the bot's own Boundless page (lobby, LOOK, RULES, Showdown, the save
+    // on the bot, co-op) in a window of the app's beside it (boundless.js, boundless-preload.js)
+    boundless: createBoundless({
+      server, fetch: (url, o) => net.fetch(url, o),
+      dataDir: path.join(dataRoot, 'boundless'),
+      shimDir: shims('boundless'),
+      runtime: () => ({ exe: loveExe(app), args: [] }),
+      saveRoot: () => path.join(app.getPath('appData'), process.platform === 'win32' || process.platform === 'darwin' ? 'LOVE' : 'love'),
+      roms: { folder: roms.folder },
+      openPage: (url, o) => boundlessPage(url, o),
+      emit, log
     })
   };
+
+  // the Boundless page's window: the bot's page only, no other site, a normal window the player can move
+  function boundlessPage(url, { closed }) {
+    const w = new BrowserWindow({
+      width: 960, height: 640, minWidth: 640, minHeight: 440, title: 'Pokémon Boundless',
+      icon: path.join(nativeRoot(app), 'boundless', 'native', 'icon.png'),
+      backgroundColor: '#0b1018', show: false, autoHideMenuBar: true,
+      webPreferences: {
+        preload: path.join(__dirname, 'boundless-preload.js'),
+        contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false,
+        backgroundThrottling: false, disableDialogs: true
+      }
+    });
+    const origin = new URL(server).origin;
+    const wc = w.webContents;
+    wc.on('will-navigate', (e, to) => { try { if (new URL(to).origin === origin) return; } catch { /* not a URL */ } e.preventDefault(); shell.openExternal(to).catch(() => {}); });
+    // window.open: the page's game links go to the app (boundless:link); real links open in the browser
+    wc.setWindowOpenHandler(({ url: to }) => { if (/^https?:/.test(to)) shell.openExternal(to).catch(() => {}); return { action: 'deny' }; });
+    w.once('ready-to-show', () => { if (!w.isDestroyed()) w.show(); });
+    w.on('closed', () => closed());
+    w.loadURL(url);
+    return {
+      send: (ch, ...a) => { if (!w.isDestroyed()) wc.send(ch, ...a); },
+      show: onTop => { if (w.isDestroyed()) return; w.setAlwaysOnTop(!!onTop); if (w.isMinimized()) w.restore(); w.show(); w.focus(); },
+      hide: () => { if (!w.isDestroyed()) { w.setAlwaysOnTop(false); w.hide(); } },
+      close: () => { if (!w.isDestroyed()) w.destroy(); },
+      isDestroyed: () => w.isDestroyed(),
+      owns: sender => !w.isDestroyed() && sender === wc
+    };
+  }
+  if (ipcMain) {
+    // (only the Boundless page's own window is heard on these)
+    const from = e => games.boundless.owns(e.sender);
+    for (const ch of ['fs', 'rom']) {
+      ipcMain.on(`boundless:${ch}`, (e, ...a) => { e.returnValue = from(e) ? games.boundless.ipc(ch, ...a) : (ch === 'fs' ? { error: 'EACCES' } : null); });
+    }
+    for (const ch of ['start', 'go', 'view', 'buttons', 'close']) {
+      ipcMain.on(`boundless:${ch}`, (e, ...a) => { if (from(e)) games.boundless.ipc(ch, ...a); });
+    }
+  }
   return {
     has,
     async launch(id, o) {

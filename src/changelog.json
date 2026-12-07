@@ -60,6 +60,14 @@
     "3": [
       "Install and uninstall games one by one.",
       "A ROMs folder for the games that need one."
+    ],
+    "19": [
+      "Pokémon Boundless is a native PORT now: PLAY opens the game in its own window, no browser, and it runs smoother than the web version.",
+      "Its lobby (your saves, New game, the games you've set up), LOOK and RULES are the same as on the web, in a window of the app that steps aside while you play. SAVES, LOOK and RULES are buttons in the top left of the game's window too (move the mouse to see them).",
+      "Setting up a game finds your ROMs in the ROMs folder by itself: a clean FireRed and your patched hacks (.gba, or a .zip with them inside). Setting one up takes about a minute.",
+      "Battles play on Showdown's rules, like on the web.",
+      "Closing the game's window writes your save first, like START > QUIT.",
+      "SETTINGS: you can play Pokémon Boundless as the WEB version if you'd rather."
     ]
   }
 }
