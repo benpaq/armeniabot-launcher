@@ -51,6 +51,15 @@ sleep 3
 shot 02-reminder
 adb shell cmd statusbar collapse
 sleep 1
+# the real reminder path: ask the bot whether today's Daily is finished first (not signed in here: it can't tell, so it shows)
+adb shell am start -n $PKG/.MainActivity --ez test_reminder_check true
+sleep 10
+adb logcat -d | grep "Daily reminder: today" | tail -3
+adb shell cmd statusbar expand-notifications
+sleep 3
+shot 02b-reminder-after-asking-the-bot
+adb shell cmd statusbar collapse
+sleep 1
 # the update offer: an older build (1) of the same app sees this one
 if [ "$RUN" -gt 1 ]; then
   adb uninstall $PKG

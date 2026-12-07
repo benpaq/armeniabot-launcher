@@ -12,6 +12,10 @@ final class Settings {
   static final String REMINDER = "dailyReminder";
   static final String REMINDER_TIME = "dailyReminderTime";
   static final String DEFAULT_TIME = "18:00";
+  // the bot's reminder key for the signed-in player (shim.js reads it from /api/state): lets the reminder ask the bot
+  // whether today's Daily is already finished. Never sent back to the page.
+  static final String REMIND_KEY = "dailyRemindKey";
+  private static final java.util.regex.Pattern KEY = java.util.regex.Pattern.compile("^\\d{5,25}\\.[\\w-]{32}$");
 
   private Settings() {}
 
@@ -24,6 +28,12 @@ final class Settings {
   static String reminderTime(Context c) {
     String t = prefs(c).getString(REMINDER_TIME, DEFAULT_TIME);
     return validTime(t) ? t : DEFAULT_TIME;
+  }
+
+  static String remindKey(Context c) { return prefs(c).getString(REMIND_KEY, null); }
+  static void setRemindKey(Context c, String key) {
+    if (key == null || !KEY.matcher(key).matches() || key.equals(remindKey(c))) return;
+    prefs(c).edit().putString(REMIND_KEY, key).apply();
   }
 
   static boolean validTime(Object v) {

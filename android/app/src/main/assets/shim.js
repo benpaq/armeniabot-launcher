@@ -20,6 +20,28 @@
     return new Promise(function (res) { var id = 'c' + (++n); waits[id] = res; A.postMessage(JSON.stringify({ id: id, cmd: cmd, args: args || [] })); });
   }
   A.postMessage(JSON.stringify({ cmd: 'hello' }));
+  // The Daily reminder asks the bot whether today's battle is finished before it shows (Reminder.java). For that the
+  // app keeps the signed-in player's reminder key, which the bot puts in the library's /api/state answer.
+  var lastKey = null;
+  if (window.fetch) {
+    var realFetch = window.fetch;
+    window.fetch = function (input, init) {
+      var p = realFetch.apply(this, arguments);
+      try {
+        var url = typeof input === 'string' ? input : (input && input.url) || '';
+        if (/\/api\/state(\?|$)/.test(url)) {
+          p.then(function (r) {
+            if (!r || !r.ok) return;
+            r.clone().json().then(function (d) {
+              var k = d && d.dailyRemindKey;
+              if (typeof k === 'string' && k !== lastKey) { lastKey = k; A.postMessage(JSON.stringify({ cmd: 'remindKey', args: [k] })); }
+            }, function () { /* not JSON */ });
+          }, function () { /* the page sees its own error */ });
+        }
+      } catch (e) { /* never in the page's way */ }
+      return p;
+    };
+  }
   window.armeniaNative = Object.freeze({
     app: 'armeniabot Activities',
     version: info.version,
