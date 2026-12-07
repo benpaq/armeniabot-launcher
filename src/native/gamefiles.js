@@ -99,7 +99,9 @@ async function prepareGame({ base, fetch, cacheDir, shimDir, log = console, prog
     let buf = null;
     try { buf = fs.readFileSync(file); if (!good(buf)) buf = null; } catch { buf = null; }
     if (!buf) {
-      const got = await fetch(`${base}${p.name}?v=${p.uuid}`);
+      // (?v= is the bot's own check of a package's bytes; a plain package's id is love.js's UUID, not its bytes:
+      // Pokémon Boundless's bot would refuse it, so it goes as ?u=, only to get past caches)
+      const got = await fetch(`${base}${p.name}?${p.plain ? 'u' : 'v'}=${p.uuid}`);
       if (!got.ok) throw new Error(`Couldn't download ${p.name} from the bot (${got.status}).`);
       // (streamed, so the tile can count it)
       const parts = [];

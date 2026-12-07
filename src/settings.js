@@ -5,10 +5,11 @@
 //   richPresence     Discord shows what you're playing in the app (presence.js)
 //   crystalBrowser   Procedural Crystal plays as its browser version, not the native port (build 17, native/host.js)
 //   creatorBrowser   Custom Emerald plays as its browser version, not the native port (build 18)
+//   boundlessBrowser Pokémon Boundless plays as its browser version, not the native port (build 19)
 const fs = require('fs');
 const path = require('path');
 
-const DEFAULTS = Object.freeze({ showUnported: true, desktopShortcut: true, richPresence: true, crystalBrowser: false, creatorBrowser: false });
+const DEFAULTS = Object.freeze({ showUnported: true, desktopShortcut: true, richPresence: true, crystalBrowser: false, creatorBrowser: false, boundlessBrowser: false });
 
 function clean(o) {
   const out = { ...DEFAULTS };

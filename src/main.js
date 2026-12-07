@@ -270,7 +270,7 @@ app.whenReady().then(() => {
     // player picked the browser version in SETTINGS (crystalBrowser)
     native: (id, g) => native.has(id) && !(g && g.nativeOff) && !settings.get(`${id}Browser`) });
   roms = createRoms(path.join(app.getPath('documents'), 'armeniabot Activities', ROM_FOLDER_NAME));
-  native = createNative({ app, net, nativeImage, dialog, shell, roms, server: SERVER, userAgent: app.userAgentFallback,
+  native = createNative({ app, net, nativeImage, dialog, shell, roms, server: SERVER, userAgent: app.userAgentFallback, BrowserWindow, ipcMain,
     getWindow: () => win,
     send: ev => {
       if (ev.type === 'library' || ev.type === 'pile' || ev.type === 'crash') hiddenForGame = false;   // (the library is back on screen)

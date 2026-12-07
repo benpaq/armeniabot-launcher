@@ -98,7 +98,7 @@ function O.update()
 
   local r = file("native_rom") or ""
   rom.state, rom.err = r:match("^(%w*)\t?(.*)$")
-  local pr = file("web_progress")
+  local pr = GAME.rom ~= false and file("web_progress")    -- (rom = false: the game's page shows imports itself)
   if pr and pr ~= "done" then
     local v, st = pr:match("^([%d%.]+)%s*(.*)$")
     rom.progress, rom.status = tonumber(v), st or ""
@@ -430,6 +430,28 @@ local function drawFullscreen(s, W, H)
   love.graphics.setColor(0.92, 0.95, 0.98, a)
   love.graphics.print(label, math.floor(ix + c + 7 * s), math.floor(y + (h - f:getHeight()) / 2))
   hits[#hits + 1] = { x = x, y = y, w = w, h = h, fn = O.fullscreen }
+  -- the page's own buttons over the game (Pokémon Boundless: SAVES, LOOK, RULES; /tmp/native_buttons, one
+  -- "<id>\t<label>" a line): beside it, the same look; a click presses the page's button (native:btn)
+  local list = file("native_buttons")
+  if list and list ~= "" then
+    x = x + w + math.floor(8 * s)
+    for line in (list .. "\n"):gmatch("([^\n]*)\n") do
+      local id, text = line:match("^([%w%-]+)\t(.+)$")
+      if id then
+        text = text:upper()
+        local bw = f:getWidth(text) + pad * 2
+        love.graphics.setColor(0.03, 0.05, 0.07, 0.72 * a)
+        rect("fill", x, y, bw, h, h / 2)
+        love.graphics.setColor(1, 1, 1, 0.25 * a)
+        love.graphics.setLineWidth(math.max(1, s))
+        rect("line", x, y, bw, h, h / 2)
+        love.graphics.setColor(0.92, 0.95, 0.98, a)
+        love.graphics.print(text, math.floor(x + pad), math.floor(y + (h - f:getHeight()) / 2))
+        hits[#hits + 1] = { x = x, y = y, w = bw, h = h, fn = function() send("native:btn?id=" .. id) end }
+        x = x + bw + math.floor(6 * s)
+      end
+    end
+  end
 end
 
 local function drawBadges(s, W, H)
