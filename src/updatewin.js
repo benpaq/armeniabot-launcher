@@ -17,11 +17,22 @@ function noteLines(text) {
 function createUpdateWindow({ getParent, icon }) {
   let win = null, loaded = null, waiting = null, last = null;
 
+  // Where the window's middle stays while it grows or shrinks. Kept here, not worked out again from the window's
+  // position each time: that rounded by a pixel on every download tick, and the window crept down the screen
+  // (benpaq 2026-12-07: "the update bar moves vertically with the install percentage").
+  let mid = null, ownMove = 0;
+  function place(w, height) {
+    if (!w || w.isDestroyed()) return;
+    const [, hh] = w.getSize();
+    if (Math.abs(hh - height) <= 2) return;
+    if (!mid) { const b = w.getBounds(); mid = { x: b.x + b.width / 2, y: b.y + b.height / 2 }; }
+    ownMove = Date.now();
+    w.setBounds({ x: Math.round(mid.x - 230), y: Math.round(mid.y - height / 2), width: 460, height });
+  }
+
   function open(height) {
-    if (win && !win.isDestroyed()) {
-      const w = win;
-      return loaded.then(() => { if (!w.isDestroyed()) { const [x, y] = w.getPosition(), [, hh] = w.getSize(); w.setBounds({ x, y: Math.round(y + (hh - height) / 2), width: 460, height }); } return w; });
-    }
+    // already open: it keeps its size, and the page's fit (upd:fit) sizes it to what it shows
+    if (win && !win.isDestroyed()) return loaded;
     const parent = getParent();
     const w = win = new BrowserWindow({
       width: 460, height, parent: parent && !parent.isDestroyed() ? parent : undefined, modal: false,
@@ -31,6 +42,9 @@ function createUpdateWindow({ getParent, icon }) {
       webPreferences: { preload: path.join(__dirname, 'update-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, disableDialogs: true }
     });
     w.setMenu(null);
+    mid = null;
+    // dragged by the person: its middle is where they put it (not our own setBounds)
+    w.on('moved', () => { if (win === w && Date.now() - ownMove > 500) { const b = w.getBounds(); mid = { x: b.x + b.width / 2, y: b.y + b.height / 2 }; } });
     w.on('closed', () => {
       if (win !== w) return;          // (an older one, closed on its way out)
       win = null;
@@ -41,7 +55,9 @@ function createUpdateWindow({ getParent, icon }) {
     return (loaded = w.loadFile(path.join(__dirname, 'update.html')).then(() => {
       if (parent && !parent.isDestroyed()) {   // in the middle of the app's window
         const p = parent.getBounds();
-        w.setPosition(Math.round(p.x + (p.width - 460) / 2), Math.round(p.y + (p.height - height) / 2));
+        mid = { x: p.x + p.width / 2, y: p.y + p.height / 2 };
+        ownMove = Date.now();
+        w.setPosition(Math.round(mid.x - 230), Math.round(mid.y - height / 2));
       }
       w.show();
       return w;
@@ -57,9 +73,7 @@ function createUpdateWindow({ getParent, icon }) {
   // the page says how tall its card is: the window grows or shrinks to it (and stays in the middle of the app)
   ipcMain.on('upd:fit', (e, h) => {
     if (!win || e.sender !== win.webContents || win.isDestroyed()) return;
-    const height = Math.max(160, Math.min(600, Math.round(h)));
-    const [x, y] = win.getPosition(), [, hh] = win.getSize();
-    if (Math.abs(hh - height) > 2) win.setBounds({ x, y: Math.round(y + (hh - height) / 2), width: 460, height });
+    place(win, Math.max(160, Math.min(600, Math.round(h))));
   });
   ipcMain.on('upd:answer', (e, a) => {
     if (!win || e.sender !== win.webContents) return;

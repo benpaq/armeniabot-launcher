@@ -68,6 +68,10 @@
       "Battles play on Showdown's rules, like on the web.",
       "Closing the game's window writes your save first, like START > QUIT.",
       "SETTINGS: you can play Pokémon Boundless as the WEB version if you'd rather."
+    ],
+    "20": [
+      "The update window stays still while a new build downloads (it used to creep down the screen as the percentage went up).",
+      "Pokémon Boundless saves live on the bot now: the same save on the PC app, Discord and the web, and the newest one wins."
     ]
   }
 }
