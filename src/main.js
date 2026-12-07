@@ -8,7 +8,7 @@
 // (packs.json, packs.js); the page (web/main.js on the bot) shows "Not available yet" on the rest, and INSTALL /
 // UNINSTALL on the ones that are (a game's own files then come from this PC: serve()). The player's ROMs go in
 // Documents\armeniabot Activities\ROMs (local.js), where the games can read them.
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, session, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { SERVER, RELEASES_REPO, SETUP_FILE, SIGN_IN_HOSTS, CATALOG_URL, ROM_FOLDER_NAME } = require('./config');
@@ -21,6 +21,8 @@ const { createUpdateWindow } = require('./updatewin');
 const { whatsNew } = require('./changelog');
 const { tidyDesktop } = require('./shortcut');
 const { createNative } = require('./native/host');
+const { createRecent } = require('./recent');
+const { createTray } = require('./tray');
 
 const BUILD = (() => { try { return Number(require('./build.json').build) || 0; } catch { return 0; } })();
 const PORTED = (() => { try { return require('./ported.json'); } catch { return { games: {} }; } })();
@@ -31,7 +33,9 @@ app.setAppUserModelId('com.armeniabot.activities');
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 
 let win = null;
-let packs = null, roms = null, settings = null, presence = null, native = null;
+let packs = null, roms = null, settings = null, presence = null, native = null, recent = null, tray = null, updater = null;
+// (build 21) a tray menu's ask for the library page, given to it once it's loaded (native:info / native:command)
+let pendingCmd = null;
 let quitting = false, hiddenForGame = false;
 
 // The browser's name, as a plain Chrome's (Discord's sign-in page treats unknown browsers worse)
@@ -92,9 +96,11 @@ function createWindow() {
     saveState();
     // a native game still running (its own window): the library steps out of sight instead, so the game keeps its
     // achievements, Poképile and Discord status; the app closes when the game does
-    if (!quitting && native && native.anyRunning()) { e.preventDefault(); hiddenForGame = true; win.hide(); }
+    if (!quitting && native && native.anyRunning()) { e.preventDefault(); hiddenForGame = true; win.hide(); return; }
+    // (build 21) kept in the tray: the window goes (its page closes as if the app had), the app stays
+    if (!quitting && trayOn()) { hiddenForGame = false; toTray(); }
   });
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => { win = null; if (!quitting && trayOn() && presence) presence.clear(); });
   // the library's FULL SCREEN button shows which it is
   const told = () => { if (win && !win.isDestroyed()) win.webContents.send('native:fullscreen', win.isFullScreen()); };
   win.on('enter-full-screen', told);
@@ -134,6 +140,8 @@ function createWindow() {
     else if (ctrl && !input.shift && k === '0') { wc.setZoomLevel(0); e.preventDefault(); }
   });
 
+  // (build 21) a tray menu's ask, for a page that loaded before it could take it from native:info
+  wc.on('did-finish-load', () => { if (pendingCmd && isServer(wc.getURL())) { wc.send('native:command', pendingCmd); pendingCmd = null; } });
   win.loadURL(SERVER + '/');
   return win;
 }
@@ -166,7 +174,9 @@ function permissions() {
 }
 
 ipcMain.on('native:info', e => {
-  e.returnValue = { app: 'armeniabot Activities', version: app.getVersion(), build: BUILD, server: SERVER_ORIGIN,
+  const command = fromLibrary(e) && pendingCmd ? pendingCmd : null;
+  if (command) pendingCmd = null;
+  e.returnValue = { app: 'armeniabot Activities', version: app.getVersion(), build: BUILD, server: SERVER_ORIGIN, command,
     games: packs ? packs.all() : {}, romFolder: roms ? roms.folder : '',
     settings: settings ? settings.all() : {}, fullscreen: !!(win && !win.isDestroyed() && win.isFullScreen()) };
 });
@@ -181,6 +191,7 @@ const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
 ipcMain.on('native:presence', (e, g) => {
   if (!fromLibrary(e) || !presence) return;
   if (!g || typeof g !== 'object') return presence.setGame(null);
+  if (recent && g.id) recent.played(str(g.id, 40), str(g.title, 128), str(g.image, 300));
   presence.setGame({ id: str(g.id, 40), title: str(g.title, 128), details: str(g.details, 200), state: str(g.state, 200), image: str(g.image, 300), icon: str(g.icon, 300) });
 });
 // how rich presence is doing, for the library's SETTINGS (connected, or why not)
@@ -206,6 +217,7 @@ ipcMain.handle('native:game', async (e, op, id, a, b, c) => {
   if (!fromLibrary(e) || !native) return null;
   id = String(id || '');
   if (op === 'launch') {
+    if (recent) recent.played(id);
     try { return await native.launch(id, { ticket: String((a && a.ticket) || ''), channel: String((a && a.channel) || '') }); } catch (err) { return { error: err.message || String(err) }; }
   }
   if (op === 'running') return native.running(id);
@@ -241,18 +253,50 @@ ipcMain.handle('native:roms', async (e, op, name) => {
 nativeTheme.themeSource = 'dark';
 Menu.setApplicationMenu(null);
 
-app.on('second-instance', () => {
-  if (!win) return;
+app.on('second-instance', () => showLibrary());
+
+// ---- (build 21) the tray: closing the window keeps the app running there, like Steam (setting trayOnClose)
+const trayOn = () => !!(settings && settings.get('trayOnClose') && tray && tray.on());
+function showLibrary(cmd) {
+  if (cmd) pendingCmd = cmd;
+  if (!win || win.isDestroyed()) { createWindow(); return; }      // (the new page asks for pendingCmd itself)
+  hiddenForGame = false;
   if (win.isMinimized()) win.restore();
+  if (!win.isVisible()) win.show();
   win.focus();
-});
+  if (pendingCmd && !win.webContents.isLoading()) { win.webContents.send('native:command', pendingCmd); pendingCmd = null; }
+}
+let trayTold = false;
+function toTray() {
+  const f = path.join(app.getPath('userData'), 'tray-told');
+  if (trayTold || fs.existsSync(f)) return;
+  trayTold = true;
+  try { fs.writeFileSync(f, new Date().toISOString()); } catch { /* fine */ }
+  tray.tell('Still running', 'armeniabot Activities is in the tray. Right-click its icon for your games, or Exit.');
+}
+function trayAct(what, id) {
+  if (what === 'play') {
+    if (native && native.running(id)) { native.front(id); return; }
+    showLibrary({ cmd: 'play', id });
+  } else if (what === 'library') showLibrary();
+  else if (what === 'settings') showLibrary({ cmd: 'settings' });
+  else if (what === 'roms') { if (roms) shell.openPath(roms.folder); }
+  else if (what === 'update') { if (updater) updater.check(true); }
+  else if (what === 'quit') app.quit();
+}
 
 app.whenReady().then(() => {
   settings = createSettings(app.getPath('userData'), all => {
     if (win && !win.isDestroyed()) win.webContents.send('native:settings', all);
     if (presence) presence.refresh();
     if (packs) sendGames();          // (a game's "browser version" setting changes how it runs)
+    if (tray) tray.set(!!all.trayOnClose);
   });
+  recent = createRecent(app.getPath('userData'), () => { if (tray) tray.draw(); });
+  tray = createTray({ Tray, Menu, nativeImage, net, BrowserWindow, dir: app.getPath('userData'), recent,
+    iconPath: path.join(__dirname, process.platform === 'win32' ? 'tray.ico' : 'icon.png'),
+    running: id => !!(native && native.running(id)), act: trayAct });
+  tray.set(!!settings.get('trayOnClose'));
   // (what it did goes to %APPDATA%\armeniabot Activities\presence.log, kept small)
   const plog = path.join(app.getPath('userData'), 'presence.log');
   const pwrite = (...a) => {
@@ -275,7 +319,9 @@ app.whenReady().then(() => {
     send: ev => {
       if (ev.type === 'library' || ev.type === 'pile' || ev.type === 'crash') hiddenForGame = false;   // (the library is back on screen)
       if (win && !win.isDestroyed()) win.webContents.send('native:game-event', ev);
-      if (ev.type === 'ended' && hiddenForGame) app.quit();
+      if (ev.type === 'ended' && tray) tray.draw();
+      // the window was closed while the game ran: the app goes with the game, or to the tray (build 21)
+      if (ev.type === 'ended' && hiddenForGame) { if (trayOn()) { hiddenForGame = false; if (win && !win.isDestroyed()) win.close(); } else app.quit(); }
     } });
   serve();
   permissions();
@@ -300,7 +346,7 @@ app.whenReady().then(() => {
   }
   const fresh = whatsNew({ dir: app.getPath('userData'), build: BUILD, log: require('./changelog.json') });
   if (fresh && win) win.webContents.once('did-finish-load', () => setTimeout(() => updWin.changes(fresh).catch(() => {}), 1200));
-  const updater = createUpdater({ app, dialog, net, getWindow: () => win, ownBuild: BUILD, repo: RELEASES_REPO, file: SETUP_FILE,
+  updater = createUpdater({ app, dialog, net, getWindow: () => win, ownBuild: BUILD, repo: RELEASES_REPO, file: SETUP_FILE,
     // benpaq 2026-12-05: "an option to disable a desktop shortcut upon each update"
     // (build 15) both ways: on puts it back too, since Inno Setup otherwise repeats the last install's choice
     setupArgs: () => [settings.get('desktopShortcut') ? '/MERGETASKS=desktopicon' : '/MERGETASKS=!desktopicon'],
@@ -311,7 +357,8 @@ app.whenReady().then(() => {
   updater.start();
 });
 
-app.on('window-all-closed', () => app.quit());
+// (in the tray, the app stays without a window: build 21)
+app.on('window-all-closed', () => { if (!quitting && trayOn()) return; app.quit(); });
 app.on('before-quit', e => {
   // a native game still running: it saves to the bot and closes first (a few seconds at most)
   if (!quitting && native && native.anyRunning()) {
@@ -324,4 +371,5 @@ app.on('before-quit', e => {
   }
   quitting = true;
   if (presence) presence.stop();
+  if (tray) tray.destroy();
 });

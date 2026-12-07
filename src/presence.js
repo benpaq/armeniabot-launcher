@@ -141,6 +141,8 @@ function createPresence({ getClientId, enabled, server = '', log = console, path
       game = g;
       push();
     },
+    // nothing open (build 21: the library's window was closed to the tray): Discord shows nothing from the app
+    clear() { gameKey = ''; game = null; push(); },
     // the setting changed: on connects (or shows at once), off clears it and lets go of Discord
     refresh() {
       if (enabled()) { if (ready) push(); else connect(); return; }
