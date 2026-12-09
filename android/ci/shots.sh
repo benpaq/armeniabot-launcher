@@ -60,6 +60,23 @@ sleep 3
 shot 02b-reminder-after-asking-the-bot
 adb shell cmd statusbar collapse
 sleep 1
+# Procedural Crystal's native port: LÖVE in the app, the game's files from the bot, a made-up pass (so no save from the
+# bot: after 70 s the game plays this phone's own copy) and no ROM: it stops at its ROM screen
+adb logcat -c
+adb shell am start -n $PKG/.MainActivity --es test_crystal 123456789012345678.test
+sleep 25
+shot 06-crystal-downloading
+sleep 90
+shot 07-crystal-rom-screen
+adb shell dumpsys activity activities | grep -E "LoveActivity|PickActivity" | head -5
+# its button opens Android's file picker
+adb shell wm size
+SIZE=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1)
+W=${SIZE%x*}; H=${SIZE#*x}
+adb logcat -d | grep -iE "armeniabot|love|SDL|crystal" | grep -viE "chatty" | tail -120
+adb shell am start -n $PKG/.MainActivity
+sleep 5
+shot 08-library-again
 # the update offer: an older build (1) of the same app sees this one
 if [ "$RUN" -gt 1 ]; then
   adb uninstall $PKG

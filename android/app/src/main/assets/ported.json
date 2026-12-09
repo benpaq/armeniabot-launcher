@@ -9,6 +9,10 @@
     },
     "drop": {
       "title": "Gold Guy Drop"
+    },
+    "crystal": {
+      "title": "Procedural Crystal",
+      "native": true
     }
   }
 }

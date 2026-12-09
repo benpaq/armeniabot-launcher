@@ -26,6 +26,13 @@ local function font(px)
   end
   return f
 end
+-- (the Android app, 2026-12-09: a phone has no F11, no ROMs folder and no keys; taps are clicks here)
+local isAndroid = nil
+local function android()
+  if isAndroid == nil then isAndroid = (love.system and love.system.getOS and love.system.getOS() == "Android") or false end
+  return isAndroid
+end
+O.android = android
 local function now() return love.timer and love.timer.getTime() or os.clock() end
 local function file(name) return V.get("/tmp/" .. name) end
 local function write(name, text) V.write("/tmp/" .. name, text) end
@@ -154,6 +161,7 @@ local function shutChat()
   chat.until_ = now() + 10
   V.remove("/tmp/coop_chatopen")
   if love.keyboard and chat.repeatWas ~= nil then love.keyboard.setKeyRepeat(chat.repeatWas) end
+  if android() and love.keyboard then pcall(love.keyboard.setTextInput, false) end   -- (the phone's keyboard goes away)
 end
 local function sendChat()
   local text = chat.input:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
@@ -311,6 +319,7 @@ local function drawRom(s, W, H)
     return
   end
   local text = rom.state == "looking" and "Checking the ROMs folder."
+    or android() and (R.what .. " Pick the file on this phone (Downloads, or anywhere the phone's file picker reaches). The game keeps it from then on, on this phone only: nothing is uploaded.")
     or R.what .. " Put it in the ROMs folder (Documents\\armeniabot Activities\\ROMs) and the game finds it from now on, or pick the file. It stays on this PC: nothing is uploaded."
   local _, lines = f2:getWrap(text, cw)
   love.graphics.printf(text, x, y, cw, "left")
@@ -321,7 +330,9 @@ local function drawRom(s, W, H)
     love.graphics.printf(rom.err, x, y, cw, "left")
     y = y + f2:getHeight() * (#el + 1)
   end
-  if rom.state == "need" then
+  if rom.state == "need" and android() then
+    button("Pick the ROM file…", x, y, font(19 * s), function() send("native:pickrom") end, true)
+  elseif rom.state == "need" then
     local bw = button("Pick the ROM file…  (Enter)", x, y, f2, function() send("native:pickrom") end, true)
     button("Open the ROMs folder  (O)", x + bw + 12 * s, y, f2, function() send("native:romfolder") end)
   end
@@ -386,7 +397,7 @@ local function drawChat(s, W, H)
       if (t * 2) % 2 < 1.2 then rect("fill", x + pad + f:getWidth(shown) + 1, iy + 2, math.max(1, s), fh - 4) end
       if shown == "" then
         love.graphics.setColor(1, 1, 1, 0.45)
-        love.graphics.print("Say something to everyone in the world… (Enter sends, Esc closes)", x + pad + 4 * s, iy)
+        love.graphics.print(android() and "Say something to everyone in the world…" or "Say something to everyone in the world… (Enter sends, Esc closes)", x + pad + 4 * s, iy)
       end
     end
   end
@@ -485,7 +496,7 @@ local function drawBadges(s, W, H)
     x = x - pad
   end
   if chatOn() and not chat.typing then
-    local label = "CHAT  T"
+    local label = android() and "CHAT" or "CHAT  T"
     local w, h = f:getWidth(label) + pad * 3, f:getHeight() + pad
     x = x - w
     love.graphics.setColor(0, 0, 0, 0.5)
@@ -547,7 +558,7 @@ function O.draw()
       drawChat(s, W, H)
       drawBadges(s, W, H)
     end
-    if not O.stopped and love.window and love.window.getFullscreen then drawFullscreen(s, W, H) end
+    if not O.stopped and love.window and love.window.getFullscreen and not android() then drawFullscreen(s, W, H) end
     drawToasts(s, W, H)
   end)
   love.graphics.pop()

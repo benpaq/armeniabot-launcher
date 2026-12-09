@@ -90,6 +90,10 @@ public class MainActivity extends Activity {
     Games.refresh(this, changed -> { if (changed) runOnUiThread(this::gamesChanged); });
     ui.postDelayed(every, 6000);
     Reminder.schedule(this);
+    // the native ports (Procedural Crystal on LÖVE): what their games say goes to the page (window.armeniaNative.game.on)
+    NativeGames.get(this).attach(this, ev -> {
+      try { send(new JSONObject().put("event", "game").put("ev", ev)); } catch (Exception ignored) { /* fine */ }
+    });
   }
 
   @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
@@ -120,6 +124,14 @@ public class MainActivity extends Activity {
     if (i.getBooleanExtra("test_reminder", false)) { i.removeExtra("test_reminder"); Reminder.show(this, false); }
     // (and the real path: ask the bot first, then show it unless today's Daily is finished)
     if (i.getBooleanExtra("test_reminder_check", false)) { i.removeExtra("test_reminder_check"); Reminder.checkThenShow(this, null); }
+    // (and for the native port: start Procedural Crystal with a made-up pass. The bot turns it down, so after its 70 s
+    // of asking for the save the game plays this phone's own copy and stops at its ROM screen)
+    String testCrystal = i.getStringExtra("test_crystal");
+    if (testCrystal != null) {
+      i.removeExtra("test_crystal");
+      try { NativeGames.get(this).call("launch", "crystal", new JSONArray().put("launch").put("crystal").put(new JSONObject().put("ticket", testCrystal))); }
+      catch (Exception ignored) { /* a test */ }
+    }
     String open = i.getStringExtra(EXTRA_OPEN);
     if (open == null) return;
     i.removeExtra(EXTRA_OPEN);
@@ -181,6 +193,7 @@ public class MainActivity extends Activity {
     switch (cmd) {
       case "open": openExternal(args.optString(0)); break;
       case "update": updater.check(true); break;
+      case "game": result = NativeGames.get(this).call(args.optString(0), args.optString(1), args); break;
       case "remindKey": Settings.setRemindKey(this, args.optString(0, null)); break;
       case "set": {
         String key = args.optString(0);
