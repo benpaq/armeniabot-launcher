@@ -1,5 +1,5 @@
 'use strict';
-// Mario Kart 64 as a native Windows game (app build 24, 2026-12-09; benpaq: "build Windows ports for all but Sims 2
+// Mario Kart 64 as a native Windows game (app build 32, 2026-12-09; benpaq: "build Windows ports for all but Sims 2
 // and Double Dash").
 //
 // The game is SpaghettiKart (the HarbourMasters PC port of the MK64 decompilation) with the same online patch as the

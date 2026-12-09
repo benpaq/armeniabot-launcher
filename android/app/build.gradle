@@ -43,9 +43,26 @@ android {
   }
   buildFeatures { buildConfig true }
   lint { abortOnError false; checkReleaseBuilds false }
+  // the native ports' layer (the repo's native/common + native/<game>, the same files the PC app ships) goes into the
+  // app's assets as native/... (NativeGames copies it over the game's files from the bot)
+  sourceSets { main { assets.srcDir(layout.buildDirectory.dir('generated/nativeAssets').get().asFile) } }
+  // (LÖVE's .so files stay as they are in the .apk: Android loads them from there)
+  packagingOptions { jniLibs { useLegacyPackaging false } }
 }
+
+def nativeLayer = tasks.register('nativeLayerAssets', Sync) {
+  from('../../native/common') { into 'native/common' }
+  from('../../native/crystal') { into 'native/crystal' }
+  into layout.buildDirectory.dir('generated/nativeAssets')
+}
+tasks.named('preBuild') { dependsOn nativeLayer }
 
 dependencies {
   implementation 'androidx.webkit:webkit:1.12.1'
   implementation 'androidx.core:core:1.13.1'
+  // LÖVE 11.5 for Android (love2d/love-android 11.5a), built by android/ci/love.sh (CI) into app/libs/love.aar
+  implementation files('libs/love.aar')
+  implementation 'androidx.appcompat:appcompat:1.6.1'
+  // the native ports' line to the bot: requests, downloads, the co-op WebSocket (nat.Http)
+  implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 }

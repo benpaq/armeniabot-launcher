@@ -8,7 +8,30 @@ on:
 permissions:
   contents: read
 jobs:
+  # Quest 64's PC emulator (native/quest64/src/build-win.sh): built on Linux with mingw-w64, kept in the cache until its
+  # source changes, then handed to the Windows job
+  q64core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: native/quest64/bin
+          key: q64core-${{ hashFiles('native/quest64/src/**') }}
+      - name: Build the N64 emulator for Windows
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q mingw-w64 libegl-dev libgles-dev
+          native/quest64/src/build-win.sh native/quest64/bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: q64core
+          path: native/quest64/bin
+          retention-days: 7
   test:
+    needs: q64core
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,5 +45,16 @@ jobs:
         run: node scripts/fetch-love.js
       - name: Get Ruffle (Flash) for Club Penguin's native port (checked against its sha256)
         run: node scripts/fetch-ruffle.js
+      - name: Get ANGLE for Quest 64's emulator (checked against its sha256s)
+        run: node scripts/fetch-angle.js
+      - name: Get Quest 64's emulator (the q64core job)
+        uses: actions/download-artifact@v4
+        with:
+          name: q64core
+          path: native/quest64/bin
       - name: Test
+        env:
+          Q64_REQUIRE: '1'
         run: npm test
+      - name: Quest 64's emulator in a real app window (ANGLE)
+        run: npx electron scripts/q64-smoke.js
