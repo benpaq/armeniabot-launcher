@@ -23,6 +23,17 @@
     return new Promise(function (res) { var id = 'c' + (++n); waits[id] = res; A.postMessage(JSON.stringify({ id: id, cmd: cmd, args: args || [] })); });
   }
   A.postMessage(JSON.stringify({ cmd: 'hello' }));
+  // (2026-12-09) a game's frame gone from the library (frame.js says so too, from inside it, but a frame that's being
+  // taken away may not get to): the app leaves full screen and Back is the app's own again
+  var GAME_FRAME = 'iframe[src*="/rogue/"]', framed = false;
+  function watchFrames() {
+    new MutationObserver(function () {
+      var now = !!document.querySelector(GAME_FRAME);
+      if (framed && !now) A.postMessage(JSON.stringify({ cmd: 'game', args: ['', false] }));
+      framed = now;
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
+  if (document.documentElement) watchFrames(); else document.addEventListener('DOMContentLoaded', watchFrames);
   // The Daily reminder asks the bot whether today's battle is finished before it shows (Reminder.java). For that the
   // app keeps the signed-in player's reminder key, which the bot puts in the library's /api/state answer.
   var lastKey = null;
@@ -62,12 +73,12 @@
     // on(fn) hears { type: state|ach|status|pile|library|close|ended|crash, game, ... }; front(id) brings it forward;
     // write(id, 'coop_pileback', text) after Poképile; toast(id, kind, title, text) pops up in the game
     game: Object.freeze({
-      launch: function (id, o) { return call('game', ['launch', String(id), { ticket: String((o && o.ticket) || ''), channel: String((o && o.channel) || '') }]); },
-      running: function (id) { return call('game', ['running', String(id)]); },
-      front: function (id) { return call('game', ['front', String(id)]); },
-      write: function (id, name, text) { return call('game', ['write', String(id), String(name), String(text)]); },
-      toast: function (id, kind, title, text) { return call('game', ['toast', String(id), String(kind || ''), String(title || ''), String(text || '')]); },
-      log: function (id) { return call('game', ['log', String(id)]); },
+      launch: function (id, o) { return call('nativeGame', ['launch', String(id), { ticket: String((o && o.ticket) || ''), channel: String((o && o.channel) || '') }]); },
+      running: function (id) { return call('nativeGame', ['running', String(id)]); },
+      front: function (id) { return call('nativeGame', ['front', String(id)]); },
+      write: function (id, name, text) { return call('nativeGame', ['write', String(id), String(name), String(text)]); },
+      toast: function (id, kind, title, text) { return call('nativeGame', ['toast', String(id), String(kind || ''), String(title || ''), String(text || '')]); },
+      log: function (id) { return call('nativeGame', ['log', String(id)]); },
       on: function (fn) { if (typeof fn === 'function') gameListeners.push(fn); }
     }),
     // { showUnported, dailyReminder, dailyReminderTime ("18:00") }

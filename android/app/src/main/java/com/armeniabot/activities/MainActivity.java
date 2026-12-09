@@ -15,9 +15,14 @@ import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.widget.Toast;
 
 import androidx.webkit.JavaScriptReplyProxy;
@@ -49,6 +54,10 @@ public class MainActivity extends Activity {
   private WebView web;
   private JavaScriptReplyProxy page;
   private ScriptHandler shim;
+  // (2026-12-09) a game open in the library's frame (frame.js): full screen, the screen kept on, Back goes to the game
+  private GameFiles files;
+  private String openGame;
+  private JavaScriptReplyProxy gameFrame;
   private Updater updater;
   private String pendingOpen;
   private boolean pageReady;
@@ -80,6 +89,10 @@ public class MainActivity extends Activity {
       WebViewCompat.addWebMessageListener(web, "ArmeniaAndroid", origin, this::onPageMessage);
     }
     registerShim();
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+      WebViewCompat.addDocumentStartJavaScript(web, asset("frame.js"), origin);
+    }
+    files = new GameFiles(this, SERVER);
     web.setWebViewClient(new Client());
     web.setWebChromeClient(new Chrome());
 
@@ -113,6 +126,10 @@ public class MainActivity extends Activity {
 
   @Override
   public void onBackPressed() {
+    // in a game: the game's own B / cancel (frame.js); its touch screen and the page's "‹ Library" go back to the library
+    if (openGame != null && gameFrame != null) {
+      try { gameFrame.postMessage(new JSONObject().put("event", "back").toString()); return; } catch (Exception ignored) { /* the frame went */ }
+    }
     if (web.canGoBack()) web.goBack();
     else moveTaskToBack(true);
   }
@@ -184,7 +201,8 @@ public class MainActivity extends Activity {
   }
 
   private void onPageMessage(WebView view, WebMessageCompat message, Uri sourceOrigin, boolean isMainFrame, JavaScriptReplyProxy reply) {
-    if (!isMainFrame || !SERVER.equals(sourceOrigin.toString().replaceAll("/+$", ""))) return;
+    if (!SERVER.equals(sourceOrigin.toString().replaceAll("/+$", ""))) return;
+    if (!isMainFrame) { onFrameMessage(message, reply); return; }
     page = reply;
     JSONObject m;
     try { m = new JSONObject(message.getData()); } catch (Exception e) { return; }
@@ -195,8 +213,10 @@ public class MainActivity extends Activity {
     switch (cmd) {
       case "open": openExternal(args.optString(0)); break;
       case "update": updater.check(true); break;
-      case "game": result = NativeGames.get(this).call(args.optString(0), args.optString(1), args); break;
+      case "nativeGame": result = NativeGames.get(this).call(args.optString(0), args.optString(1), args); break;
       case "remindKey": Settings.setRemindKey(this, args.optString(0, null)); break;
+      // (shim.js) the game's frame is gone from the library
+      case "game": if (!args.optBoolean(1) && openGame != null) { openGame = null; gameFrame = null; playing(false); } break;
       case "set": {
         String key = args.optString(0);
         Object value = args.opt(1);
@@ -215,6 +235,45 @@ public class MainActivity extends Activity {
     if (id != null) {
       try { reply.postMessage(new JSONObject().put("id", id).put("result", result == null ? JSONObject.NULL : result).toString()); } catch (Exception ignored) { /* fine */ }
     }
+  }
+
+  // ---- a game's frame (frame.js): { cmd: 'game', args: [id, open] }
+  private void onFrameMessage(WebMessageCompat message, JavaScriptReplyProxy reply) {
+    JSONObject m;
+    try { m = new JSONObject(message.getData()); } catch (Exception e) { return; }
+    if (!"game".equals(m.optString("cmd"))) return;
+    JSONArray a = m.optJSONArray("args");
+    if (a == null) return;
+    String id = a.optString(0, "");
+    if (!id.matches("[a-z0-9]{1,20}")) return;
+    if (a.optBoolean(1)) { openGame = id; gameFrame = reply; }
+    else if (id.equals(openGame)) { openGame = null; gameFrame = null; }
+    playing(openGame != null);
+  }
+
+  /** While a game is open: the whole screen (no status or navigation bar; a swipe brings them back for a moment), kept on. */
+  @SuppressWarnings("deprecation")
+  private void playing(boolean on) {
+    if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    if (Build.VERSION.SDK_INT >= 30) {
+      WindowInsetsController c = getWindow().getInsetsController();
+      if (c == null) return;
+      if (on) {
+        c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        c.hide(WindowInsets.Type.systemBars());
+      } else c.show(WindowInsets.Type.systemBars());
+    } else {
+      View d = getWindow().getDecorView();
+      d.setSystemUiVisibility(on ? View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+          | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE : 0);
+    }
+  }
+
+  @Override
+  public void onWindowFocusChanged(boolean hasFocus) {
+    super.onWindowFocusChanged(hasFocus);
+    if (hasFocus && openGame != null) playing(true);      // (back from another app: full screen again)
   }
 
   private void reminderTurnedOn() {
@@ -263,9 +322,17 @@ public class MainActivity extends Activity {
       return true;
     }
 
+    // a game's files: the phone's kept copy (GameFiles; runs on a WebView thread)
+    @Override
+    public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+      WebResourceResponse r = files == null ? null : files.intercept(req);
+      return r != null ? r : super.shouldInterceptRequest(view, req);
+    }
+
     @Override
     public void onPageStarted(WebView view, String url, Bitmap favicon) {
       pageReady = false;
+      if (openGame != null) { openGame = null; gameFrame = null; playing(false); }
       // (an old WebView without document-start scripts: as early as it gets)
       if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) && url != null && url.startsWith(SERVER)) {
         view.evaluateJavascript(asset("shim.js").replace("__INFO__", info().toString()), null);
