@@ -30,7 +30,7 @@ play.armeniabot.com, because it shows that same library page from the bot.
 - **Tray** (build 21, `src/tray.js`, `src/recent.js`), setting `trayOnClose` (off by default): closing the window destroys it (its page unloads as if the app quit) and the app stays in the taskbar's tray. Right-click menu like Steam's: the 5 games played lately (from the library's presence line and native launches, `recent.json`; covers cut to 16/32 px squares, cached in `tray-icons/`), Library, ROMs folder, Settings, Check for updates, Exit. A menu pick reaches the page as `armeniaNative.onCommand({ cmd: 'play', id } | { cmd: 'settings' })`, queued until the library listens.
 - **Discord rich presence** (build 9, `src/presence.js`, setting `richPresence`, on by default): the library page tells the app what is open (`armeniaNative.presence({ id, title, details, state, image, icon })`, from `pollLive`), and the app shows it through the Discord client's local pipe (`discord-ipc-0..9`), with the bot's application id from `/config.json`. No Discord open: it tries again every 20 s.
 
-## Native ports (build 17: Procedural Crystal; build 18: Custom Emerald; build 19: Pokémon Boundless)
+## Native ports (build 17: Procedural Crystal; build 18: Custom Emerald; build 19: Pokémon Boundless; Quest 64)
 
 A native port is a game that runs as a Windows program of its own instead of its web page in the app's browser. The
 library marks every game **PORT** (gold) or **WEB** (blue) under its cover and in the spotlight (`g.runs` in the bot's
@@ -83,6 +83,25 @@ library marks every game **PORT** (gold) or **WEB** (blue) under its cover and i
   game's window (`/tmp/native_buttons`, `native:btn?id=` back). Showdown's check "on the web?" is answered yes for that
   module only (`native/boundless/native/game.lua`, `GAME.loaded`). Closing the game's window = START > QUIT (the page
   writes the save back, then everything closes). Switch: `boundlessBrowser`; test builds stay web.
+- **Quest 64** (`src/native/quest64.js`, 2026-12-09) is not a LÖVE game: its web page runs EmulatorJS's
+  mupen64plus-next as WebAssembly. The app runs **the bot's own Quest 64 page** (party lobby, mods, netcode, saves: all
+  unchanged) in a window of the app, but its N64 is **the same core built for Windows**: `q64core.js` (page q64-web-39+)
+  sees `window.armeniaNativeQ64` (`src/native/q64-preload.js`) and loads it instead of the wasm one. The preload loads,
+  with koffi, `q64host.dll`, a small libretro frontend (`native/quest64/src/q64host.c`), which loads
+  `mupen64plus_next_libretro.dll` (EmulatorJS's fork, pinned commit, + `native/quest64/src/core.patch`: the web's
+  rollback snapshots and picture resize, plus `rb_use_mem`). The core's memory is an ArrayBuffer of the page
+  (`rb_use_mem` before `retro_init`; RDRAM at offset 0, the cartridge at 8 MB), so the page's scripts read and write the
+  N64's RAM as on the web. It draws with OpenGL ES 3 through the app's own ANGLE (`libEGL.dll` / `libGLESv2.dll` beside
+  the exe; WARP when there's no GPU) into an offscreen buffer the page copies to its canvas; sound goes through the
+  page's Web Audio. **Plays in step with web players:** no `-ffast-math`, `Q64_NATIVE` (no FPU rounding modes, as in
+  wasm), cached interpreter: 900 frames of Quest 64 gave the same RAM as the web core, so native and web players share
+  one party. Savestates are RetroArch's `RASTATE` format on both. Built on Linux with mingw-w64
+  (`native/quest64/src/build-win.sh`, the CI's `q64core` job, cached by the source's hash) into `native/quest64/bin/`
+  (not in git). The page signs in with a pass from the bot (`POST /q64/pass` with the library's sign-in, then
+  `Authorization: Q64Pass <pass>`), and takes the cartridge from the ROMs folder (Quest 64 (USA) by its SHA-1:
+  `.z64` / `.n64` / `.v64` or inside a `.zip`). Logs: `%APPDATA%\armeniabot Activities\native\quest64\quest64-native.log`.
+  Tests: `test/quest64.test.js` (a made-up cartridge on the real core) and `scripts/q64-smoke.js` (the real preload in
+  an Electron window; CI runs it on Windows). Switch: `quest64Browser`.
 
 ## Releases and updates
 

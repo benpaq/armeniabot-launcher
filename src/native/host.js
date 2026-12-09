@@ -3,7 +3,8 @@
 // page in the app's built-in browser. Only Procedural Crystal so far (crystal.js): its Lua game on LÖVE 11.5, the
 // engine it was made for, with the files it plays coming from the bot every start (so the PC and the web always play
 // the same build); and Custom Emerald (creator.js, app build 18), the same engine's Gen 3 side; Gold Guy Drop (drop.js, app build 23). The engine (love.exe
-// and its DLLs, from love2d.org: scripts/fetch-love.js) and the native layer (native/common, shared, plus
+// and its DLLs, from love2d.org: scripts/fetch-love.js); and Quest 64 (quest64.js), not a LÖVE game: its N64
+// emulator core built for Windows under the bot's own Quest 64 page, in a window of the app's (q64-preload.js) and the native layer (native/common, shared, plus
 // native/<game>) ship inside the app; nothing of the game itself does, and never a ROM.
 //
 // The library page asks for a start (with its pass from the bot) and hears what happens: state, ach, status, pile,
@@ -14,6 +15,7 @@ const { createCrystal } = require('./crystal');
 const { createCreator } = require('./creator');
 const { createBoundless } = require('./boundless');
 const { createDrop } = require('./drop');
+const { createQuest64 } = require('./quest64');
 
 // where the engine and the native layers are: inside the installed app (resources\native), or the repo's own
 // native\ folder when the app runs from its source (npm start; ARMENIABOT_LOVE for a LÖVE somewhere else)
@@ -56,9 +58,13 @@ function encodeFrame(nativeImage, rgba, width, height) {
   return 'data:image/jpeg;base64,' + img.toJPEG(80).toString('base64');
 }
 
-const PORTS = ['crystal', 'creator', 'boundless', 'drop'];
+const PORTS = ['crystal', 'creator', 'boundless', 'drop', 'quest64'];
 // ports that are plain LÖVE games already and need no native layer of the app's (native/<id>)
 const NO_LAYER = new Set(['drop']);
+// ports that don't run on LÖVE at all (Quest 64: an N64 emulator core of its own, native/quest64)
+const NOT_LOVE = new Set(['quest64']);
+// Quest 64's emulator files (q64host + the core): resources\native\quest64\bin, or ARMENIABOT_Q64_BIN (tests)
+function q64Bin(app) { return process.env.ARMENIABOT_Q64_BIN || path.join(nativeRoot(app), 'quest64', 'bin'); }
 const ROM_FILTER = {
   crystal: { title: 'Pick your Pokémon Crystal ROM', filters: [{ name: 'Pokémon Crystal (.gbc, or a .zip with it)', extensions: ['gbc', 'gb', 'zip'] }] },
   creator: { title: 'Pick your Pokémon Emerald ROM', filters: [{ name: 'Pokémon Emerald (.gba, or a .zip with it)', extensions: ['gba', 'zip'] }] },
@@ -66,8 +72,8 @@ const ROM_FILTER = {
 };
 
 function createNative({ app, net, nativeImage, dialog, shell, roms, server, userAgent, getWindow, send, BrowserWindow, ipcMain, log = console }) {
-  const has = id => PORTS.includes(id) && fs.existsSync(loveExe(app)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
-    && fs.existsSync(path.join(nativeRoot(app), 'common', 'native', 'init.lua'))));
+  const has = id => PORTS.includes(id) && (NOT_LOVE.has(id) ? games[id].has() : fs.existsSync(loveExe(app)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
+    && fs.existsSync(path.join(nativeRoot(app), 'common', 'native', 'init.lua')))));
   const shims = id => [path.join(nativeRoot(app), 'common'), path.join(nativeRoot(app), id)];
   const dataRoot = path.join(app.getPath('userData'), 'native');
   // what happened, for the library page; the library's window comes forward when the game hands back to it
@@ -138,6 +144,16 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       runtime: () => ({ exe: loveExe(app), args: [] }),
       saveRoot: () => path.join(app.getPath('appData'), process.platform === 'win32' || process.platform === 'darwin' ? 'LOVE' : 'love'),
       emit, log
+    }),
+    // Quest 64: the N64 core built for Windows (q64host.dll + mupen64plus_next_libretro.dll), driven by
+    // the bot's own Quest 64 page in a window of its own (quest64.js, q64-preload.js); OpenGL ES through the ANGLE
+    // DLLs beside the app's exe
+    quest64: createQuest64({
+      server, dataDir: path.join(dataRoot, 'quest64'), binDir: q64Bin(app),
+      angleDir: process.platform === 'win32' ? path.dirname(process.execPath) : '',
+      roms: { folder: roms.folder },
+      openWindow: (url, o) => quest64Page(url, o),
+      emit, log
     })
   };
 
@@ -170,7 +186,47 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       owns: sender => !w.isDestroyed() && sender === wc
     };
   }
+  // Quest 64's window: the bot's page only, no other site. Its preload shares the game's memory with the page, so
+  // context isolation is off in it (q64-preload.js puts one object on the page and nothing else)
+  function quest64Page(url, { closed, shown, crashed }) {
+    const w = new BrowserWindow({
+      width: 1280, height: 960, minWidth: 640, minHeight: 480, title: 'Quest 64',
+      icon: path.join(nativeRoot(app), 'quest64', 'icon.png'),
+      backgroundColor: '#000000', show: false, autoHideMenuBar: true,
+      webPreferences: {
+        preload: path.join(__dirname, 'q64-preload.js'),
+        contextIsolation: false, nodeIntegration: false, sandbox: false, spellcheck: false,
+        backgroundThrottling: false, disableDialogs: true, autoplayPolicy: 'no-user-gesture-required'
+      }
+    });
+    const origin = new URL(server).origin;
+    const wc = w.webContents;
+    wc.on('will-navigate', (e, to) => { try { if (new URL(to).origin === origin && new URL(to).pathname.startsWith('/q64/')) return; } catch { /* not a URL */ } e.preventDefault(); if (/^https?:/.test(to)) shell.openExternal(to).catch(() => {}); });
+    wc.setWindowOpenHandler(({ url: to }) => { if (/^https?:/.test(to)) shell.openExternal(to).catch(() => {}); return { action: 'deny' }; });
+    // F11 / Alt+Enter: full screen (as in every port)
+    wc.on('before-input-event', (e, i) => {
+      if (i.type !== 'keyDown') return;
+      if (i.key === 'F11' || (i.key === 'Enter' && i.alt)) { e.preventDefault(); w.setFullScreen(!w.isFullScreen()); }
+    });
+    // (and the page's FULL SCREEN button, q64-preload.js)
+    const fsTell = () => { if (!w.isDestroyed()) wc.send('quest64:fullscreen', w.isFullScreen()); };
+    w.on('enter-full-screen', fsTell); w.on('leave-full-screen', fsTell);
+    const toggleFs = () => { if (!w.isDestroyed()) w.setFullScreen(!w.isFullScreen()); };
+    wc.on('render-process-gone', (e, d) => { crashed(d && d.reason ? String(d.reason) : 'gone'); if (!w.isDestroyed()) w.destroy(); });
+    w.once('ready-to-show', () => { if (!w.isDestroyed()) { w.show(); shown(); } });
+    w.on('closed', () => closed());
+    w.loadURL(url);
+    return {
+      show: () => { if (w.isDestroyed()) return; if (w.isMinimized()) w.restore(); w.show(); w.focus(); },
+      close: () => { if (!w.isDestroyed()) w.close(); },
+      owns: sender => !w.isDestroyed() && sender === wc,
+      fullscreen: toggleFs
+    };
+  }
   if (ipcMain) {
+    ipcMain.on('quest64:ipc', (e, ch, ...a) => { e.returnValue = games.quest64.owns(e.sender) ? games.quest64.ipc(String(ch), ...a) : null; });
+    ipcMain.on('quest64:fullscreen', e => { if (games.quest64.owns(e.sender)) games.quest64.fullscreen(); });
+    ipcMain.on('quest64:log', (e, line) => { if (games.quest64.owns(e.sender)) games.quest64.ipc('log', String(line)); });
     // (only the Boundless page's own window is heard on these)
     const from = e => games.boundless.owns(e.sender);
     for (const ch of ['fs', 'rom']) {
@@ -196,4 +252,4 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
   };
 }
 
-module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, nativeRoot, PORTS, NO_LAYER };
+module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, nativeRoot, q64Bin, PORTS, NO_LAYER, NOT_LOVE };

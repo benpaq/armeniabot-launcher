@@ -1,0 +1,470 @@
+diff --git a/GLideN64/src/DisplayWindow.cpp b/GLideN64/src/DisplayWindow.cpp
+index 59725f6..8ed7dff 100644
+--- a/GLideN64/src/DisplayWindow.cpp
++++ b/GLideN64/src/DisplayWindow.cpp
+@@ -7,6 +7,10 @@
+ #include "DisplayWindow.h"
+ #include "PluginAPI.h"
+ #include "FrameBuffer.h"
++#include "DepthBuffer.h"
++#include "Textures.h"
++#include "gSP.h"
++#include "gDP.h"
+ 
+ bool DisplayWindow::start()
+ {
+@@ -218,3 +222,39 @@ u32 DisplayWindow::maxAnisotropy() const
+ {
+ 	return m_maxAnisotropy;
+ }
++
++// (Quest 64 page, update 14) dynamic resolution: the page asks for a new picture size; it takes effect at the next
++// screen update (VI_UpdateScreen -> resizeWindow).
++extern "C" void gln64_set_window_size(unsigned _width, unsigned _height)
++{
++	dwnd().setWindowSize(_width, _height);
++}
++
++// ... or at once, between two frames (called from the page, outside the emulator's own thread; GL state bound by the
++// caller). Only the frame and depth buffers are made again (they are drawn at the window's scale); the full
++// resizeWindow() also tears down and rebuilds the shaders, texture cache, text and post-processing, and doing that over
++// and over corrupted memory in the web build.
++bool DisplayWindow::resizeKeep(u32 _width, u32 _height)
++{
++	if (m_screenWidth == _width && m_screenHeight == _height)
++		return true;
++	FrameBuffer_Destroy();
++	DepthBuffer_Destroy();
++	m_resizeWidth = _width;
++	m_resizeHeight = _height;
++	if (!_resizeWindow())
++		return false;
++	updateScale();
++	DepthBuffer_Init();
++	FrameBuffer_Init();
++	textureCache().current[0] = nullptr;
++	textureCache().current[1] = nullptr;
++	gSP.changed = gDP.changed = 0xFFFFFFFF;
++	m_bResizeWindow = false;
++	return true;
++}
++
++extern "C" int gln64_resize_now(unsigned _width, unsigned _height)
++{
++	return dwnd().resizeKeep(_width, _height) ? 1 : 0;
++}
+diff --git a/GLideN64/src/DisplayWindow.h b/GLideN64/src/DisplayWindow.h
+index a1cf83d..b513da1 100644
+--- a/GLideN64/src/DisplayWindow.h
++++ b/GLideN64/src/DisplayWindow.h
+@@ -16,6 +16,7 @@ public:
+ 	void saveBufferContent(graphics::ObjectHandle _fbo, CachedTexture *_pTexture);
+ 	bool changeWindow();
+ 	bool resizeWindow();
++	bool resizeKeep(u32 _width, u32 _height);   // (Quest 64 page: dynamic resolution)
+ 	void closeWindow();
+ 	void setWindowSize(u32 _width, u32 _height);
+ 	void setCaptureScreen(const char * const _strDirectory);
+diff --git a/Makefile.common b/Makefile.common
+index 72aef3a..a437f3d 100644
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -94,6 +94,7 @@ SOURCES_C = \
+ 	$(CORE_DIR)/src/main/cheat.c \
+ 	$(CORE_DIR)/src/main/rom.c \
+ 	$(CORE_DIR)/src/main/savestates.c \
++	$(CORE_DIR)/src/main/rb.c \
+ 	$(CORE_DIR)/src/plugin/plugin.c \
+ 	$(CORE_DIR)/src/plugin/dummy_audio.c \
+ 	$(CORE_DIR)/src/plugin/dummy_input.c
+diff --git a/custom/mupen64plus-core/plugin/audio_libretro/audio_backend_libretro.c b/custom/mupen64plus-core/plugin/audio_libretro/audio_backend_libretro.c
+index f9014bd..66be2d2 100644
+--- a/custom/mupen64plus-core/plugin/audio_libretro/audio_backend_libretro.c
++++ b/custom/mupen64plus-core/plugin/audio_libretro/audio_backend_libretro.c
+@@ -260,6 +260,13 @@ static void aiLenChanged(void* user_data, const void* buffer, size_t size)
+       p[i + 1] ^= p[i + 3];
+    }
+ 
++   /* rollback: a frame played again is not heard (the swap above stays: it changes the game's memory) */
++   {
++      extern int rb_resim;
++      if (rb_resim)
++         return;
++   }
++
+ #ifdef __APPLE__
+    /* Apple path: AudioConverter resamples, no float conversion needed */
+    converter_ctx_t ctx;
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index cabae39..d751f7f 100644
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -114,6 +114,9 @@ struct retro_rumble_interface rumble;
+ 
+ save_memory_data saved_memory;
+ 
++/* rollback (mupen64plus-core/src/main/rb.c) */
++void* rb_saved_memory(size_t* size) { *size = sizeof(saved_memory); return &saved_memory; }
++
+ static cothread_t game_thread;
+ cothread_t retro_thread;
+ 
+diff --git a/libretro/link.T b/libretro/link.T
+index b0c262d..34dfbcd 100644
+--- a/libretro/link.T
++++ b/libretro/link.T
+@@ -1,5 +1,4 @@
+ {
+-   global: retro_*;
++   global: retro_*; rb_*;
+    local: *;
+ };
+-
+diff --git a/mupen64plus-core/src/device/memory/memory.c b/mupen64plus-core/src/device/memory/memory.c
+index ecee767..087fc12 100644
+--- a/mupen64plus-core/src/device/memory/memory.c
++++ b/mupen64plus-core/src/device/memory/memory.c
+@@ -238,10 +238,30 @@ enum {
+ #define MEM_BASE_PTR(mem_base)  ((void*)((uintptr_t)(mem_base) & ~0x1))
+ #define SET_MEM_BASE_MODE(mem_base) (mem_base = (void*)((uintptr_t)(mem_base) | 0x1))
+ 
++/* (armeniabot PC app, Quest 64 native) the frontend may hand the core the memory it runs in (a block the page's
++ * scripts can read and write directly, as they do the web build's memory): used in the compressed layout */
++#ifdef _WIN32
++#define RB_MEM_API __declspec(dllexport)
++#else
++#define RB_MEM_API __attribute__((visibility("default")))
++#endif
++static void* rb_ext_mem = NULL;
++RB_MEM_API unsigned rb_mem_need(void) { return (unsigned)MB_MAX_SIZE; }
++RB_MEM_API void rb_use_mem(void* p, unsigned size) { rb_ext_mem = (p && size >= (unsigned)MB_MAX_SIZE && !((uintptr_t)p & 0xF)) ? p : NULL; }
++RB_MEM_API unsigned rb_mem_offset(unsigned region) { return region == 0 ? MB_RDRAM_DRAM : region == 1 ? MB_CART_ROM : 0; }
++
+ void* init_mem_base(void)
+ {
+     void* mem_base;
+ 
++    if (rb_ext_mem) {
++        mem_base = rb_ext_mem;
++        memset(mem_base, 0, MB_MAX_SIZE);
++        SET_MEM_BASE_MODE(mem_base);
++        DebugMessage(M64MSG_INFO, "Using the frontend's mem base");
++        return mem_base;
++    }
++
+     /* First try the full mem base alloc */
+ #ifdef _WIN32
+     mem_base = _aligned_malloc(MB_MAX_SIZE_FULL, MB_RDRAM_DRAM_ALIGNMENT_REQUIREMENT);
+@@ -275,6 +295,8 @@ void* init_mem_base(void)
+ 
+ void release_mem_base(void* mem_base)
+ {
++    if (rb_ext_mem && MEM_BASE_PTR(mem_base) == rb_ext_mem)
++        return;
+ #ifdef _WIN32
+     if (MEM_BASE_MODE(mem_base) == 0)
+         _aligned_free(MEM_BASE_PTR(mem_base));
+diff --git a/mupen64plus-core/src/device/r4300/fpu.h b/mupen64plus-core/src/device/r4300/fpu.h
+index 6d17553..de75ffc 100644
+--- a/mupen64plus-core/src/device/r4300/fpu.h
++++ b/mupen64plus-core/src/device/r4300/fpu.h
+@@ -71,7 +71,11 @@ static __inline float  truncf(float x) { return (float)(int)x; }
+ 
+ M64P_FPU_INLINE void set_rounding(uint32_t fcr31)
+ {
+-#if !defined(VITA) && !defined(__SWITCH__)
++#if defined(Q64_NATIVE)
++    /* (armeniabot PC app) always round to nearest, as the web build does (WebAssembly has no other mode): the same
++     * game on both, and the page's own scripts in this thread keep the rounding they expect */
++    (void)fcr31;
++#elif !defined(VITA) && !defined(__SWITCH__)
+     switch(fcr31 & 3) {
+     case 0: /* Round to nearest, or to even if equidistant */
+         fesetround(FE_TONEAREST);
+diff --git a/mupen64plus-core/src/device/rcp/rdp/rdp_core.c b/mupen64plus-core/src/device/rcp/rdp/rdp_core.c
+index f091801..aab0fd5 100644
+--- a/mupen64plus-core/src/device/rcp/rdp/rdp_core.c
++++ b/mupen64plus-core/src/device/rcp/rdp/rdp_core.c
+@@ -41,7 +41,8 @@ static void update_dpc_status(struct rdp_core* dp, uint32_t w)
+ 
+         if (dp->do_on_unfreeze & DELAY_DP_INT)
+             signal_rcp_interrupt(dp->mi, MI_INTR_DP);
+-        if (dp->do_on_unfreeze & DELAY_UPDATESCREEN)
++        extern int rb_resim;
++        if ((dp->do_on_unfreeze & DELAY_UPDATESCREEN) && !rb_resim)
+             gfx.updateScreen();
+         dp->do_on_unfreeze = 0;
+     }
+diff --git a/mupen64plus-core/src/device/rcp/vi/vi_controller.c b/mupen64plus-core/src/device/rcp/vi/vi_controller.c
+index b2e0e98..4b937c4 100644
+--- a/mupen64plus-core/src/device/rcp/vi/vi_controller.c
++++ b/mupen64plus-core/src/device/rcp/vi/vi_controller.c
+@@ -167,9 +167,10 @@ void write_vi_regs(void* opaque, uint32_t address, uint32_t value, uint32_t mask
+ void vi_vertical_interrupt_event(void* opaque)
+ {
+     struct vi_controller* vi = (struct vi_controller*)opaque;
++    extern int rb_resim;
+     if (vi->dp->do_on_unfreeze & DELAY_DP_INT)
+         vi->dp->do_on_unfreeze |= DELAY_UPDATESCREEN;
+-    else
++    else if (!rb_resim)
+         gfx.updateScreen();
+ 
+     /* allow main module to do things on VI event */
+diff --git a/mupen64plus-core/src/main/rb.c b/mupen64plus-core/src/main/rb.c
+new file mode 100644
+index 0000000..19bb963
+--- /dev/null
++++ b/mupen64plus-core/src/main/rb.c
+@@ -0,0 +1,209 @@
++/* Rollback for the Quest 64 Activity (armeniabot): snapshots of the emulated N64, taken between two frames, that the
++ * page can go back to, and a "replay" mode that runs frames without drawing or playing them.
++ *
++ * A snapshot holds everything the game's future depends on:
++ *   - the device (CPU, coprocessors, RSP/RDP/VI/AI/PI/SI/RI/MI, PIF, cart, paks, the interrupt queue), copied as it is
++ *     in memory. Left out: the TLB lookup tables (8 MB, rebuilt from the 32 TLB entries when those differ), the cached
++ *     interpreter's block table (code pages whose bytes changed are thrown away instead) and the memory map (it never
++ *     changes after boot). Pointers inside the device point into the device itself, into RDRAM, or at blocks that are
++ *     never freed while the game runs, so a straight copy back is safe within the same run.
++ *   - RDRAM (the size the game sees: 4 MB with the extra memory off)
++ *   - the HLE RSP's own state (audio list buffers and settings that carry over between tasks)
++ *   - the save memory (EEPROM, controller pak, SRAM, flash)
++ * Not in it: the graphics plugin (GLideN64) and RetroArch. They only turn the N64's memory into pictures and sound, and
++ * frames played again skip them (rb_resim).
++ */
++#include <stddef.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++#include <stdio.h>
++
++#include "device/device.h"
++#include "device/r4300/r4300_core.h"
++#include "device/r4300/tlb.h"
++#include "main/main.h"
++
++#ifdef EMSCRIPTEN
++#include <emscripten.h>
++#define RB_API EMSCRIPTEN_KEEPALIVE __attribute__((used, visibility("default")))
++#elif defined(_WIN32)
++#define RB_API __declspec(dllexport)
++#else
++#define RB_API __attribute__((visibility("default")))
++#endif
++
++/* set while a frame is played again: no picture, no sound (hle.c, vi_controller.c, rdp_core.c, audio_backend_libretro.c) */
++int rb_resim = 0;
++
++extern void* rb_hle_state(size_t* size);          /* mupen64plus-rsp-hle/src/plugin.c */
++extern void* rb_saved_memory(size_t* size);       /* libretro/libretro.c */
++
++#define RB_MAX_RANGES 8
++struct rb_range { size_t at, len; };
++static struct rb_range ranges[RB_MAX_RANGES];
++static int nranges = 0;
++static size_t dev_bytes = 0, ram_bytes = 0, hle_bytes = 0, sav_bytes = 0;
++
++struct rb_slot {
++    uint8_t* dev;
++    uint8_t* ram;
++    uint8_t* hle;
++    uint8_t* sav;
++    uint32_t pc;
++    int valid;
++};
++static struct rb_slot* slots = NULL;
++static int nslots = 0;
++static uint32_t last_changed = 0, last_full = 0;
++
++static void add_hole(struct rb_range* holes, int* n, size_t at, size_t len)
++{
++    holes[*n].at = at; holes[*n].len = len; (*n)++;
++}
++
++static int hole_cmp(const void* a, const void* b)
++{
++    const struct rb_range* x = a; const struct rb_range* y = b;
++    return x->at < y->at ? -1 : x->at > y->at ? 1 : 0;
++}
++
++static void plan_ranges(void)
++{
++    struct rb_range holes[4];
++    int nh = 0, i;
++    size_t at = 0;
++    add_hole(holes, &nh, offsetof(struct device, r4300.cp0.tlb.LUT_r), sizeof(g_dev.r4300.cp0.tlb.LUT_r) + sizeof(g_dev.r4300.cp0.tlb.LUT_w));
++    add_hole(holes, &nh, offsetof(struct device, r4300.cached_interp.invalid_code), sizeof(g_dev.r4300.cached_interp.invalid_code) + sizeof(g_dev.r4300.cached_interp.blocks));
++    add_hole(holes, &nh, offsetof(struct device, mem), sizeof(g_dev.mem));
++    qsort(holes, nh, sizeof(holes[0]), hole_cmp);
++    nranges = 0; dev_bytes = 0;
++    for (i = 0; i < nh; i++) {
++        if (holes[i].at > at) { ranges[nranges].at = at; ranges[nranges].len = holes[i].at - at; dev_bytes += ranges[nranges].len; nranges++; }
++        at = holes[i].at + holes[i].len;
++    }
++    if (sizeof(struct device) > at) { ranges[nranges].at = at; ranges[nranges].len = sizeof(struct device) - at; dev_bytes += ranges[nranges].len; nranges++; }
++}
++
++/* make room for n snapshots; returns the bytes one snapshot takes (0 = no memory) */
++RB_API int rb_init(int n)
++{
++    int i;
++    size_t hs = 0, ss = 0;
++    if (slots) {
++        for (i = 0; i < nslots; i++) { free(slots[i].dev); free(slots[i].ram); free(slots[i].hle); free(slots[i].sav); }
++        free(slots); slots = NULL; nslots = 0;
++    }
++    if (n <= 0) return 0;
++    plan_ranges();
++    ram_bytes = g_dev.rdram.dram_size;
++    if (ram_bytes == 0 || ram_bytes > 0x800000) ram_bytes = 0x800000;
++    rb_hle_state(&hs); hle_bytes = hs;
++    rb_saved_memory(&ss); sav_bytes = ss;
++    slots = calloc(n, sizeof(*slots));
++    if (!slots) return 0;
++    for (i = 0; i < n; i++) {
++        slots[i].dev = malloc(dev_bytes); slots[i].ram = malloc(ram_bytes);
++        slots[i].hle = malloc(hle_bytes ? hle_bytes : 1); slots[i].sav = malloc(sav_bytes ? sav_bytes : 1);
++        if (!slots[i].dev || !slots[i].ram || !slots[i].hle || !slots[i].sav) { nslots = i + 1; rb_init(0); return 0; }
++    }
++    nslots = n;
++    printf("[rb] %d snapshots: device %u B in %d parts (of %u), RDRAM %u, RSP %u, saves %u\n", n, (unsigned)dev_bytes, nranges,
++        (unsigned)sizeof(struct device), (unsigned)ram_bytes, (unsigned)hle_bytes, (unsigned)sav_bytes);
++    return (int)(dev_bytes + ram_bytes + hle_bytes + sav_bytes);
++}
++
++/* the emulated machine as it is now (between two frames) into snapshot k */
++RB_API int rb_save(int k)
++{
++    struct rb_slot* s;
++    uint8_t* d = (uint8_t*)&g_dev;
++    uint8_t* o;
++    size_t hs = 0, ss = 0;
++    void* hle; void* sav;
++    int i;
++    if (k < 0 || k >= nslots) return 0;
++    /* made before the machine started (its memory size not known yet): made again for the size the game has */
++    if (g_dev.rdram.dram_size && g_dev.rdram.dram_size <= 0x800000 && g_dev.rdram.dram_size != ram_bytes) { int n = nslots; if (!rb_init(n)) return 0; }
++    s = &slots[k];
++    o = s->dev;
++    for (i = 0; i < nranges; i++) { memcpy(o, d + ranges[i].at, ranges[i].len); o += ranges[i].len; }
++    memcpy(s->ram, g_dev.rdram.dram, ram_bytes);
++    hle = rb_hle_state(&hs); if (hs == hle_bytes && hs) memcpy(s->hle, hle, hs);
++    sav = rb_saved_memory(&ss); if (ss == sav_bytes && ss) memcpy(s->sav, sav, ss);
++    s->pc = *r4300_pc(&g_dev.r4300);
++    s->valid = 1;
++    return 1;
++}
++
++/* back to snapshot k; returns how many 4 KB pages of RDRAM had to change, or -1 */
++RB_API int rb_load(int k)
++{
++    struct rb_slot* s;
++    struct r4300_core* r4300 = &g_dev.r4300;
++    uint8_t* d = (uint8_t*)&g_dev;
++    const uint8_t* o;
++    struct tlb_entry before[32];
++    uint8_t* ram = (uint8_t*)g_dev.rdram.dram;
++    size_t hs = 0, ss = 0, p;
++    void* hle; void* sav;
++    int i, changed = 0, tlb_used = 0;
++    if (k < 0 || k >= nslots || !slots[k].valid) return -1;
++    s = &slots[k];
++    memcpy(before, g_dev.r4300.cp0.tlb.entries, sizeof(before));
++    o = s->dev;
++    for (i = 0; i < nranges; i++) { memcpy(d + ranges[i].at, o, ranges[i].len); o += ranges[i].len; }
++    /* RDRAM: only the pages that differ; code read from them before is thrown away */
++    for (p = 0; p < ram_bytes; p += 4096) {
++        if (memcmp(ram + p, s->ram + p, 4096) != 0) {
++            memcpy(ram + p, s->ram + p, 4096);
++            invalidate_r4300_cached_code(r4300, 0x80000000 + (uint32_t)p, 4096);
++            invalidate_r4300_cached_code(r4300, 0xa0000000 + (uint32_t)p, 4096);
++            changed++;
++        }
++    }
++    hle = rb_hle_state(&hs); if (hs == hle_bytes && hs) memcpy(hle, s->hle, hs);
++    sav = rb_saved_memory(&ss); if (ss == sav_bytes && ss) memcpy(sav, s->sav, ss);
++    /* TLB: the lookup tables follow the entries */
++    if (memcmp(before, g_dev.r4300.cp0.tlb.entries, sizeof(before)) != 0) {
++        memset(g_dev.r4300.cp0.tlb.LUT_r, 0, sizeof(g_dev.r4300.cp0.tlb.LUT_r));
++        memset(g_dev.r4300.cp0.tlb.LUT_w, 0, sizeof(g_dev.r4300.cp0.tlb.LUT_w));
++        for (i = 0; i < 32; i++) tlb_map(&g_dev.r4300.cp0.tlb, i);
++    }
++    for (i = 0; i < 32; i++) if (g_dev.r4300.cp0.tlb.entries[i].v_even || g_dev.r4300.cp0.tlb.entries[i].v_odd) tlb_used = 1;
++    /* code mapped through the TLB can't be matched to RDRAM pages cheaply: throw it all away then */
++    if (changed && tlb_used) { invalidate_r4300_cached_code(r4300, 0, 0); last_full++; }
++    /* the CPU carries on from the snapshot's place (its block is rebuilt if its page changed) */
++    generic_jump_to(r4300, s->pc);
++    last_changed = changed;
++    return changed;
++}
++
++RB_API void rb_set_resim(int on) { rb_resim = on ? 1 : 0; }
++
++RB_API int rb_valid(int k) { return (k >= 0 && k < nslots) ? slots[k].valid : 0; }
++
++RB_API void rb_forget(void) { int i; for (i = 0; i < nslots; i++) slots[i].valid = 0; }
++
++/* a check of RDRAM (the size the game sees), two 32-bit halves: which = 0 / 1 */
++static uint32_t hash_a = 0, hash_b = 0;
++RB_API uint32_t rb_hash(int which)
++{
++    if (which == 0) {
++        const uint32_t* w = (const uint32_t*)g_dev.rdram.dram;
++        size_t n = (g_dev.rdram.dram_size && g_dev.rdram.dram_size <= 0x800000 ? g_dev.rdram.dram_size : 0x400000) / 4, i;
++        uint32_t a = 0x811c9dc5u, b = 0x12345678u;
++        for (i = 0; i < n; i++) { uint32_t v = w[i]; a = (a ^ v) * 16777619u; b = b + v + (b << 5); }
++        hash_a = a; hash_b = b;
++        return a;
++    }
++    return hash_b;
++}
++
++/* (update 14) dynamic resolution: draw at w x h from now on (GLideN64's frame and depth buffers made again) */
++extern int gln64_resize_now(unsigned _width, unsigned _height);
++RB_API int rb_set_size(int w, int h)
++{
++    if (w < 64 || h < 48 || w > 3840 || h > 2160) return 0;
++    return gln64_resize_now((unsigned)w, (unsigned)h);
++}
+diff --git a/mupen64plus-rsp-hle/src/hle.c b/mupen64plus-rsp-hle/src/hle.c
+index 4e65113..704da70 100644
+--- a/mupen64plus-rsp-hle/src/hle.c
++++ b/mupen64plus-rsp-hle/src/hle.c
+@@ -185,8 +185,23 @@ static void send_alist_to_audio_plugin(struct hle_t* hle)
+     rsp_break(hle, SP_STATUS_TASKDONE);
+ }
+ 
++extern int rb_resim;
++
+ static void send_dlist_to_gfx_plugin(struct hle_t* hle)
+ {
++    if (rb_resim) {
++        /* rollback: a frame played again is not drawn. What the game sees of a display list is its end: the DP
++         * interrupt (gDPFullSync in GLideN64) and the RSP task done (below). */
++        *hle->sp_status |= SP_STATUS_TASKDONE | SP_STATUS_BROKE | SP_STATUS_HALT;
++        *hle->mi_intr |= 0x20; /* MI_INTR_DP */
++        *hle->dpc_status &= ~(0x20 | 0x40 | 0x8); /* DPC_STATUS_PIPE_BUSY | DPC_STATUS_CMD_BUSY | DPC_STATUS_START_GCLK (GLideN64 gDP.cpp) */
++        if ((*hle->sp_status & SP_STATUS_INTR_ON_BREAK)) {
++            *hle->mi_intr |= MI_INTR_SP;
++            HleCheckInterrupts(hle->user_defined);
++        }
++        return;
++    }
++
+     /* Since GFX_INFO version 2, these bits are set before calling the ProcessDlistList function.
+      * And the GFX plugin is responsible to unset them if needed.
+      * For GFX_INFO version < 2, the GFX plugin didn't have access to sp_status so
+diff --git a/mupen64plus-rsp-hle/src/plugin.c b/mupen64plus-rsp-hle/src/plugin.c
+index f1c7928..ff91457 100644
+--- a/mupen64plus-rsp-hle/src/plugin.c
++++ b/mupen64plus-rsp-hle/src/plugin.c
+@@ -46,6 +46,9 @@
+ 
+ /* local variables */
+ static struct hle_t g_hle;
++
++/* rollback (mupen64plus-core/src/main/rb.c): the HLE state that carries over between tasks */
++void* rb_hle_state(size_t* size) { *size = sizeof(g_hle); return &g_hle; }
+ static void (*l_CheckInterrupts)(void) = NULL;
+ static void (*l_ProcessDlistList)(void) = NULL;
+ static void (*l_ProcessAlistList)(void) = NULL;
