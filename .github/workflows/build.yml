@@ -45,11 +45,14 @@ jobs:
   # Animal Crossing's native program (nook-native.yml; kept in GitHub's cache, compiled only when its source changes)
   nook:
     uses: ./.github/workflows/nook-native.yml
+  # Mario Kart 64's Windows program (mk64-engine.yml; kept in GitHub's cache, compiled only when engines/mk64 changes)
+  mk64:
+    uses: ./.github/workflows/mk64-engine.yml
   # Kingdom Hearts 358/2 Days's native program (built from source, kept in the cache: kh-native.yml)
   kh:
     uses: ./.github/workflows/kh-native.yml
   build:
-    needs: [q64core, nook, kh]
+    needs: [q64core, nook, mk64, kh]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -75,6 +78,11 @@ jobs:
         with:
           name: nook-native
           path: native/nook
+      - name: Get Mario Kart 64's Windows program (the mk64 job)
+        uses: actions/download-artifact@v4
+        with:
+          name: mk64-engine-windows
+          path: native/mk64
       - name: Get KH 358/2 Days's native program
         uses: actions/download-artifact@v4
         with:

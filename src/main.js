@@ -266,7 +266,7 @@ ipcMain.handle('native:game', async (e, op, id, a, b, c) => {
   if (op === 'log') { const f = native.logFile(id); if (f) shell.showItemInFolder(f); return !!f; }
   return null;
 });
-// Kingdom Hearts 358/2 Days's PC version (app build 33, native/kh.js): its page, in the library's frame, starts it
+// Kingdom Hearts 358/2 Days's PC version (app build 34, native/kh.js): its page, in the library's frame, starts it
 // and is its network (the room's datagrams both ways); the cartridge comes from the page once, in parts
 ipcMain.handle('native:kh', (e, op, a, b) => {
   if (!fromLibrary(e) || !native) return null;

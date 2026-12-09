@@ -105,6 +105,10 @@
         "to": "native/nook"
       },
       {
+        "from": "native/mk64",
+        "to": "native/mk64"
+      },
+      {
         "from": "native/kh/bin",
         "to": "native/kh/bin",
         "filter": [

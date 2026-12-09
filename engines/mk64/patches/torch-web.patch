@@ -1,0 +1,11 @@
+--- a/torch/CMakeLists.txt
++++ b/torch/CMakeLists.txt
+@@ -128,7 +128,7 @@
+ if(NOT MSVC)
+     set(CMAKE_CXX_FLAGS_DEBUG "-g")
+     set(CMAKE_CXX_FLAGS_RELEASE "-O3")
+-    set(CMAKE_CXX_FLAGS "-Wno-narrowing")
++    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-narrowing")
+ else()
+     target_compile_options(${PROJECT_NAME} PRIVATE
+         $<$<CONFIG:Debug>:

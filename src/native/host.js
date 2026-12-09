@@ -7,7 +7,8 @@
 // Chrono Trigger (belthasar.js, app build 27): the Belthasar C engine as a Windows program, downloaded from the bot;
 // Pokémon Infinite Fusion (fusion.js, app build 30), a Windows game already: its own Game.exe. The engine (love.exe
 // and its DLLs, from love2d.org: scripts/fetch-love.js); and Quest 64 (quest64.js), not a LÖVE game: its N64
-// emulator core built for Windows under the bot's own Quest 64 page, in a window of the app's (q64-preload.js); and the native layer (native/common, shared, plus
+// emulator core built for Windows under the bot's own Quest 64 page, in a window of the app's (q64-preload.js); and Mario Kart 64
+// (mk64.js, app build 33): SpaghettiKart as a Windows program, downloaded from the bot; and the native layer (native/common, shared, plus
 // native/<game>) ship inside the app; nothing of the game itself does, and never a ROM.
 //
 // The library page asks for a start (with its pass from the bot) and hears what happens: state, ach, status, pile,
@@ -24,6 +25,7 @@ const { createRogue } = require('./rogue');
 const { createQuest64 } = require('./quest64');
 const { createWaddle } = require('./waddle');
 const { createBelthasar } = require('./belthasar');
+const { createMk64 } = require('./mk64');
 const { createNook } = require('./nook');
 
 // where the engine and the native layers are: inside the installed app (resources\native), or the repo's own
@@ -94,10 +96,10 @@ function encodeFrame(nativeImage, rgba, width, height) {
   return 'data:image/jpeg;base64,' + img.toJPEG(80).toString('base64');
 }
 
-const PORTS = ['crystal', 'creator', 'boundless', 'drop', 'waddle', 'belthasar', 'rogue', 'fusion', 'quest64'];
+const PORTS = ['crystal', 'creator', 'boundless', 'drop', 'waddle', 'belthasar', 'rogue', 'fusion', 'quest64', 'mk64'];
 // ports on Ruffle (Flash), not LÖVE
 const ON_RUFFLE = new Set(['waddle', 'belthasar']);
-// Kingdom Hearts 358/2 Days (app build 33, kh.js): its own Windows program (khdays-native.exe, built by
+// Kingdom Hearts 358/2 Days (app build 34, kh.js): its own Windows program (khdays-native.exe, built by
 // .github/workflows/build.yml from native/kh-src), not LÖVE; its page stays in the library and starts it
 function khExeDir(app) {
   if (process.env.ARMENIABOT_KH_DIR) return process.env.ARMENIABOT_KH_DIR;
@@ -109,7 +111,9 @@ const NO_LAYER = new Set(['drop']);
 // (Infinite Fusion: the game's own Game.exe, downloaded with the game; ARMENIABOT_FUSION_RUNNER elsewhere, for tests)
 const OWN_ENGINE = {
   belthasar: () => process.platform === 'win32' || !!process.env.ARMENIABOT_CT_ENGINE,
-  fusion: () => process.platform === 'win32' || !!process.env.ARMENIABOT_FUSION_RUNNER
+  fusion: () => process.platform === 'win32' || !!process.env.ARMENIABOT_FUSION_RUNNER,
+  // (Mario Kart 64: SpaghettiKart for Windows from the bot; ARMENIABOT_MK64_ENGINE elsewhere, for tests)
+  mk64: () => process.platform === 'win32' || !!process.env.ARMENIABOT_MK64_ENGINE
 };
 // ports that are web games at heart (no LÖVE): the game installed on this PC in a window of its own (rogue.js)
 const WINDOW_PORTS = new Set(['rogue']);
@@ -264,6 +268,18 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       openWindow: (url, o) => quest64Page(url, o),
       emit, log
     }),
+    // Mario Kart 64 (app build 33): SpaghettiKart as a Windows program (from the bot), and the bot's own MK64 page (the
+    // race room, the netcode, the saves) in a window of the app's that starts it (mk64.js, mk64-preload.js)
+    mk64: createMk64({
+      server, fetch: (url, o) => net.fetch(url, o),
+      dataDir: path.join(dataRoot, 'mk64'),
+      // (ARMENIABOT_MK64_ENGINE: a build somewhere else, e.g. a Linux one while working on the app)
+      runtime: () => (process.env.ARMENIABOT_MK64_ENGINE ? { exe: process.env.ARMENIABOT_MK64_ENGINE, args: [] } : null),
+      bundled: () => path.join(nativeRoot(app), 'mk64'),
+      roms: { folder: roms.folder },
+      openPage: (url, o) => pageWindow(url, o, { title: 'Mario Kart 64', icon: path.join(__dirname, 'mk64-icon.png'), preload: 'mk64-preload.js', bg: '#16308a', width: 1100, height: 760 }),
+      emit, log
+    }),
     // Animal Crossing (2026-12-09): Nookery built for Windows, and the bot's own Animal Crossing page (towns, saves,
     // the train, HD pictures) in a window of the app's beside it (nook.js, nook-preload.js)
     nook: createNook({
@@ -288,7 +304,7 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
   function boundlessPage(url, o) {
     return pageWindow(url, o, { title: 'Pokémon Boundless', icon: path.join(nativeRoot(app), 'boundless', 'native', 'icon.png'), preload: 'boundless-preload.js', bg: '#0b1018' });
   }
-  // a game's page in a window of its own (Boundless, Chrono Trigger, Infinite Fusion): closed() when it closes, reloaded() each time
+  // a game's page in a window of its own (Boundless, Chrono Trigger, Infinite Fusion, Mario Kart 64): closed() when it closes, reloaded() each time
   // it loads (again)
   function pageWindow(url, { closed, reloaded }, look) {
     const w = new BrowserWindow({
@@ -393,6 +409,21 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     // its sign-in: the library's own (what the library hands a game page in its frame)
     ipcMain.handle('belthasar:signin', async e => {
       if (!fromCt(e)) return null;
+      const w = getWindow();
+      if (!w || w.isDestroyed()) return null;
+      try { const t = await w.webContents.executeJavaScript('(window.__armeniaLibrary && window.__armeniaLibrary.token && window.__armeniaLibrary.token()) || ""'); return typeof t === 'string' ? t : null; } catch { return null; }
+    });
+    // (only Mario Kart 64's page window is heard on these)
+    const fromMk64 = e => games.mk64.owns(e.sender);
+    for (const ch of ['info', 'fs', 'rom']) {
+      ipcMain.on(`mk64:${ch}`, (e, ...a) => { e.returnValue = fromMk64(e) ? games.mk64.ipc(ch, ...a) : (ch === 'fs' ? { error: 'EACCES' } : null); });
+    }
+    for (const ch of ['start', 'answer', 'face', 'page-gone', 'close']) {
+      ipcMain.on(`mk64:${ch}`, (e, ...a) => { if (fromMk64(e)) games.mk64.ipc(ch, ...a); });
+    }
+    // its sign-in: the library's own, as for Chrono Trigger
+    ipcMain.handle('mk64:signin', async e => {
+      if (!fromMk64(e)) return null;
       const w = getWindow();
       if (!w || w.isDestroyed()) return null;
       try { const t = await w.webContents.executeJavaScript('(window.__armeniaLibrary && window.__armeniaLibrary.token && window.__armeniaLibrary.token()) || ""'); return typeof t === 'string' ? t : null; } catch { return null; }
