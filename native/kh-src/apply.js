@@ -9,7 +9,11 @@ const root = path.resolve(process.argv[2] || 'kh');
 const here = __dirname;
 const patch = path.join(here, 'port.patch');
 if (fs.existsSync(patch) && fs.statSync(patch).size > 0) {
-  execFileSync('git', ['apply', '--whitespace=nowarn', patch], { cwd: root, stdio: 'inherit' });
+  // (as LF whatever this checkout made of it: the port's files are LF)
+  const lf = path.join(root, '.armeniabot.patch');
+  fs.writeFileSync(lf, fs.readFileSync(patch, 'utf8').replace(/\r\n/g, '\n'));
+  execFileSync('git', ['apply', '--whitespace=nowarn', lf], { cwd: root, stdio: 'inherit' });
+  fs.unlinkSync(lf);
   console.log('applied port.patch');
 }
 const src = path.join(here, 'src');
