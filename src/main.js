@@ -271,7 +271,8 @@ ipcMain.handle('native:game', async (e, op, id, a, b, c) => {
 ipcMain.handle('native:kh', (e, op, a, b) => {
   if (!fromLibrary(e) || !native) return null;
   const kh = native.kh;
-  if (op === 'available') return kh.available() && !settings.get('khBrowser');
+  // (packs.json "native": false on kh switches the PC version off, as for the other ports)
+  if (op === 'available') return kh.available() && !((packs && packs.catalog()) || {}).kh?.nativeOff;
   if (op === 'has') return kh.hasData(String(a || ''));
   if (op === 'rom-begin') return kh.romBegin(String(a || ''), Number(b) || 0);
   if (op === 'rom-part') return kh.romPart(Number(a), b instanceof Uint8Array ? b : null);

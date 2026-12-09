@@ -105,7 +105,7 @@ if (info && location.origin === info.server) {
       mission: n => ipcRenderer.send('native:kh-mission', Number(n) | 0),
       stop: () => ipcRenderer.invoke('native:kh', 'stop'),
       log: () => ipcRenderer.invoke('native:kh', 'log'),
-      on: fn => { if (typeof fn === 'function') khListeners.add(fn); },
+      on: fn => { if (typeof fn === 'function') { khListeners.clear(); khListeners.add(fn); } },   // (one KH page at a time: a reloaded page's takes over)
       off: fn => khListeners.delete(fn)
     },
     // the tray menu (build 21, setting trayOnClose): fn({ cmd: 'play', id }) opens that game, fn({ cmd: 'settings' })

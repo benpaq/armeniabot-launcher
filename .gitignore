@@ -3,3 +3,4 @@ dist/
 src/build.json
 *.log
 native/love/
+native/kh/bin/

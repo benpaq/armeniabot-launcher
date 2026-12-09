@@ -20,7 +20,11 @@ concurrency:
 env:
   RELEASES_REPO: benpaq/armeniabot-launcher-releases
 jobs:
+  # Kingdom Hearts 358/2 Days's native program (built from source, kept in the cache: kh-native.yml)
+  kh:
+    uses: ./.github/workflows/kh-native.yml
   build:
+    needs: kh
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,6 +36,11 @@ jobs:
         run: npm ci
       - name: Get LÖVE 11.5 for the native ports (checked against its sha256)
         run: node scripts/fetch-love.js
+      - name: Get KH 358/2 Days's native program
+        uses: actions/download-artifact@v4
+        with:
+          name: khdays-native
+          path: native/kh/bin
       - name: Test
         run: npm test
       - name: Stamp the build number

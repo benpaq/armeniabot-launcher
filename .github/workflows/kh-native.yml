@@ -2,12 +2,17 @@
 # port of the game's decompilation, github.com/Yokimitsuro/khdays-port) at its release, with the app's changes
 # (native/kh-src: the room's network through the app, the pilot that takes everyone into the mission, the
 # achievements' mission ends). It is built from source here; nothing of the game is in it (each player's own
-# cartridge is read on their PC). The result is this run's artifact, and build.yml fetches it into the app.
+# cartridge is read on their PC). The result is this run's artifact "khdays-native"; build.yml runs this workflow
+# too (workflow_call) and puts it in the app. The program is kept in GitHub's cache by the hash of native/kh-src,
+# so it is only compiled again when the app's changes or the upstream release change.
 name: KH 358/2 Days native program
 on:
+  # (branches: main builds it through build.yml)
   push:
+    branches-ignore: [main]
     paths: ['native/kh-src/**', '.github/workflows/kh-native.yml']
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -16,10 +21,18 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+      - name: Built before?
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: out
+          key: khdays-native-${{ hashFiles('native/kh-src/**') }}
       - uses: actions/setup-python@v5
+        if: steps.cache.outputs.cache-hit != 'true'
         with:
           python-version: '3.12'
       - name: Get khdays-port and the decompilation
+        if: steps.cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           TAG=$(node -p "require('./native/kh-src/upstream.json').tag")
@@ -27,13 +40,16 @@ jobs:
           git -C kh log -1 --format=%H
           git -C kh/external/khdays-decomp log -1 --format=%H
       - name: The app's changes
+        if: steps.cache.outputs.cache-hit != 'true'
         shell: bash
         run: node native/kh-src/apply.js kh
       - name: Build (Release)
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          py -m pip install pycparser
-          py kh\port\build.py --config Release
+          python -m pip install "pycparser==3.0"
+          python kh\port\build.py --config Release
       - name: Collect
+        if: steps.cache.outputs.cache-hit != 'true'
         shell: bash
         run: node native/kh-src/collect.js kh out
       - uses: actions/upload-artifact@v4

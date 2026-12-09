@@ -72,6 +72,16 @@
           "*.dll",
           "license.txt"
         ]
+      },
+      {
+        "from": "native/kh/bin",
+        "to": "native/kh/bin",
+        "filter": [
+          "*.exe",
+          "*.dll",
+          "LICENSE*",
+          "THIRD_PARTY_NOTICES.md"
+        ]
       }
     ]
   },
