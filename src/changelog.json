@@ -87,6 +87,12 @@
     "21": [
       "New setting: Keep running in the tray when closed (off unless you turn it on). Closing the window then keeps the app in the corner of your taskbar, by the clock, like Steam.",
       "Right-click the tray icon for the games you played lately (with their covers), your Library, the ROMs folder, Settings, Check for updates and Exit. A click on the icon opens the library."
+    ],
+    "24": [
+      "Custom Emerald: groundwork for Pokémon with their own battle animations (finished in build 25)."
+    ],
+    "25": [
+      "Custom Emerald: a Pokémon can have its own entrance intro, a short full-screen clip made from a video or GIF in the Creator. It plays once over the battle when that Pokémon comes out against you."
     ]
   }
 }
