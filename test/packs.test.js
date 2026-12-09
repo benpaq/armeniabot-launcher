@@ -44,6 +44,20 @@ test('installed files are found; pages and other paths are not', () => {
   assert.ok(!fs.existsSync(path.join(dir, 'games', 'kart')));
 });
 
+test('an old pack of a game that plays from the bot now is not used, and nothing needs serving', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'packs-'));
+  fs.mkdirSync(path.join(dir, 'games', 'kart', '2', 'js'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'games', 'kart', '2', 'js', 'a.js'), 'x');
+  fs.writeFileSync(path.join(dir, 'games', 'installed.json'), JSON.stringify({ kart: { version: 2, prefix: '/kart/' } }));
+  const asPack = createPacks({ dir, net: null, bundled: { games: { kart: { version: 2, prefix: '/kart/', url: 'https://x/k.zip', size: 1, sha256: SHA } } }, catalogUrl: '' });
+  assert.strictEqual(asPack.serving(), true);
+  const online = createPacks({ dir, net: null, bundled: { games: { kart: { builtin: true, online: true, rom: true } } }, catalogUrl: '' });
+  assert.strictEqual(online.serving(), false);
+  assert.strictEqual(online.fileFor('/kart/js/a.js'), null);
+  const none = createPacks({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'packs-')), net: null, bundled: { games: { daily: { builtin: true } } }, catalogUrl: '' });
+  assert.strictEqual(none.serving(), false);
+});
+
 test('online games: INSTALL only adds them to this PC, nothing is downloaded', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'packs-'));
   const net = { fetch: () => { throw new Error('nothing should be fetched'); } };

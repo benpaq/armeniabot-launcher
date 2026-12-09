@@ -1,6 +1,12 @@
 {
   "about": "What each build of the app brought, in plain words. Shown once after an update (changelog.js): every build newer than the one this PC had. Add the next build's entry here with its changes.",
   "builds": {
+    "22": [
+      "Fixed: the app could open to an empty dark window, with no games loading. If the library doesn't show up within 30 seconds, or stops answering, the app now says so and tries again by itself.",
+      "The app no longer sits between the library and the bot for every request (it only did that for downloaded game files, and no game uses those any more).",
+      "When the window comes back from the tray or after the PC sleeps, the app checks the library is still answering and restarts the page if it isn't.",
+      "The app keeps a small log (app.log in %APPDATA%\\armeniabot Activities) of what the window did, to find what went wrong if it happens again."
+    ],
     "18": [
       "Custom Emerald is a native PORT now too: PLAY opens it in its own window, no browser. Your creations come from the bot every time, so what you make in the Creator is in the game the next time you start it.",
       "MAKE (the Creator) and WATCH stay where they were: web pages in the library, like on Discord and the web.",
