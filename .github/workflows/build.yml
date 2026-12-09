@@ -55,6 +55,8 @@ jobs:
         run: npm ci
       - name: Get LÖVE 11.5 for the native ports (checked against its sha256)
         run: node scripts/fetch-love.js
+      - name: Get Ruffle (Flash) for Club Penguin's native port (checked against its sha256)
+        run: node scripts/fetch-ruffle.js
       - name: Get Quest 64's emulator (the q64core job)
         uses: actions/download-artifact@v4
         with:

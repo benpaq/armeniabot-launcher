@@ -30,7 +30,7 @@ play.armeniabot.com, because it shows that same library page from the bot.
 - **Tray** (build 21, `src/tray.js`, `src/recent.js`), setting `trayOnClose` (off by default): closing the window destroys it (its page unloads as if the app quit) and the app stays in the taskbar's tray. Right-click menu like Steam's: the 5 games played lately (from the library's presence line and native launches, `recent.json`; covers cut to 16/32 px squares, cached in `tray-icons/`), Library, ROMs folder, Settings, Check for updates, Exit. A menu pick reaches the page as `armeniaNative.onCommand({ cmd: 'play', id } | { cmd: 'settings' })`, queued until the library listens.
 - **Discord rich presence** (build 9, `src/presence.js`, setting `richPresence`, on by default): the library page tells the app what is open (`armeniaNative.presence({ id, title, details, state, image, icon })`, from `pollLive`), and the app shows it through the Discord client's local pipe (`discord-ipc-0..9`), with the bot's application id from `/config.json`. No Discord open: it tries again every 20 s.
 
-## Native ports (build 17: Procedural Crystal; build 18: Custom Emerald; build 19: Pokémon Boundless; Quest 64)
+## Native ports (build 17: Procedural Crystal; build 18: Custom Emerald; build 19: Pokémon Boundless; Club Penguin on Ruffle; Quest 64)
 
 A native port is a game that runs as a Windows program of its own instead of its web page in the app's browser. The
 library marks every game **PORT** (gold) or **WEB** (blue) under its cover and in the spotlight (`g.runs` in the bot's
@@ -83,6 +83,17 @@ library marks every game **PORT** (gold) or **WEB** (blue) under its cover and i
   game's window (`/tmp/native_buttons`, `native:btn?id=` back). Showdown's check "on the web?" is answered yes for that
   module only (`native/boundless/native/game.lua`, `GAME.loaded`). Closing the game's window = START > QUIT (the page
   writes the save back, then everything closes). Switch: `boundlessBrowser`; test builds stay web.
+- **Club Penguin** (`src/native/waddle.js`): Flash, so not LÖVE: it runs on **Ruffle's own desktop program**
+  (`native/ruffle/ruffle.exe`, fetched by `scripts/fetch-ruffle.js` from Ruffle's GitHub release, checked by sha256;
+  the same nightly as the WebAssembly Ruffle the bot's page uses). The island is the bot's Waddle Forever server, so
+  there is nothing to save on the PC. The app stands in for the local Waddle Forever server the game expects: it reads
+  the bot's `/cp/` page for the movie, its flashvars and the two sockets (`127.0.0.1:24106` login, `:24107` world on a
+  normal bot), serves the game's files on a free `127.0.0.1` port from the bot's `/cp/<path>` (files the bot marks
+  `public, max-age` are kept in `native\waddle\cache\`, revalidated with their ETag, oldest dropped past 2 GB), and
+  carries each socket to the bot's WebSocket (`/cp/ws/login|world?t=<pass>`) in whole `\0`-ended packets, as the web
+  page's Ruffle does. Ruffle runs with `--no-gui` (F11 / Alt+Enter / right-click menu for full screen) and its own
+  config/save folders under `native\waddle\ruffle\`. Closing its window ends the session. If another program holds the
+  socket ports (the real Waddle Forever app), PLAY says so. Switch: `waddleBrowser`. Log: `native\waddle\waddle-native.log`.
 - **Quest 64** (`src/native/quest64.js`, 2026-12-09) is not a LÖVE game: its web page runs EmulatorJS's
   mupen64plus-next as WebAssembly. The app runs **the bot's own Quest 64 page** (party lobby, mods, netcode, saves: all
   unchanged) in a window of the app, but its N64 is **the same core built for Windows**: `q64core.js` (page q64-web-39+)
