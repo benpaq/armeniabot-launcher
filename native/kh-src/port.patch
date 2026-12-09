@@ -1,0 +1,247 @@
+diff --git a/port/runtime/input/input.c b/port/runtime/input/input.c
+index cc68bf3..aca1476 100644
+--- a/port/runtime/input/input.c
++++ b/port/runtime/input/input.c
+@@ -429,6 +429,12 @@ void khdays_input_pad_sample(void)
+     if (select_taken) {
+         latched &= (u16)~KHDAYS_KEY_SELECT;
+     }
++#if defined(__EMSCRIPTEN__) || defined(KHDAYS_ARMENIABOT)
++    {
++        extern uint16_t khdays_web_pilot_buttons(uint16_t buttons); /* port/web/pilot_web.c: the room's menus */
++        latched = khdays_web_pilot_buttons(latched);
++    }
++#endif
+     latched = khdays_newgame_buttons(latched);       /* the port's question in the new game takes them */
+     latched = khdays_savelist_buttons(latched);      /* the port's save list takes the files' rows */
+     khdays_cinelist_frame();                         /* MODO CINE's list, for the port to draw */
+diff --git a/port/runtime/menus/charselect.c b/port/runtime/menus/charselect.c
+index 62ab13b..d764eaa 100644
+--- a/port/runtime/menus/charselect.c
++++ b/port/runtime/menus/charselect.c
+@@ -913,3 +913,17 @@ void khdays_charselect_rows(int rows)
+ {
+     InterlockedExchange(&page_rows, rows > 0 ? rows : 0);
+ }
++
++/* The browser's rooms (port/web/pilot_web.c): whether the game's select runs now (its own screen or the port's), and
++ * this copy's place moved to character `c` as the player's own move would (once; the game's answer is awaited). */
++int khdays_charselect_running(void)
++{
++    return on >= 0 && khdays_events_vblank_count() - seen_at <= SEEN_FRAMES;
++}
++
++void khdays_charselect_want(int c)
++{
++    if (c >= 0 && want < 0 && !now.places[now.self].ready && now.places[now.self].character != c) {
++        want = c;
++    }
++}
+diff --git a/port/runtime/missions/missions.c b/port/runtime/missions/missions.c
+index 4e936f8..1c1c2a8 100644
+--- a/port/runtime/missions/missions.c
++++ b/port/runtime/missions/missions.c
+@@ -360,13 +360,39 @@ static int unlocked(const KhdaysMission *m)
+     return m->unlock_number == 0 || cleared(m->unlock_number);
+ }
+ 
++/* KHDAYS_ALL_MISSIONS=1 (the browser's rooms: every mission open from the start): a game's row is listed whenever
++ * the list takes its kind in its category, whatever the day or what was cleared (Ov008_IsMissionModeRowListed's
++ * tests less the game state's). */
++static int all_missions(void)
++{
++    static int on = -1;
++    if (on < 0) {
++        const char *v = getenv("KHDAYS_ALL_MISSIONS");
++        on = v != NULL && v[0] == '1';
++    }
++    return on;
++}
++
++static int game_row_open(const unsigned char *r, unsigned int flags)
++{
++    const unsigned kind = r[KHDAYS_LIST_KIND];
++    if (kind == 0 || kind > 4 || rd16(r + KHDAYS_LIST_NUMBER) >= 0x384u ||
++        rd16(r + KHDAYS_LIST_CATEGORY) != LIST_CATEGORY(flags)) {
++        return 0;
++    }
++    if ((flags & 8u) != 0 && rd16(r + KHDAYS_LIST_FILE) == 10u) {
++        return 1;
++    }
++    return (flags & LIST_KINDS & 1u << (kind - 1)) != 0;
++}
++
+ int khdays_missions_eligible(const void *record, unsigned int flags)
+ {
+     const unsigned char *r = record;
+     const KhdaysMission *m =
+         numbered != 0 ? khdays_missions_by_number(&registry, (int)rd16(r + KHDAYS_LIST_NUMBER)) : NULL;
+     if (m == NULL || (int)rd16(r + KHDAYS_LIST_FILE) != m->file) {
+-        return -1;
++        return all_missions() ? game_row_open(r, flags) : -1;
+     }
+     /* its own Mission Mode row, in its category, when the list takes that kind */
+     const unsigned asked = flags & LIST_KINDS & 1u << (KHDAYS_ENTRY_MISSION - 1);
+diff --git a/port/runtime/net/roomlist.c b/port/runtime/net/roomlist.c
+index 421d76a..87c88f2 100644
+--- a/port/runtime/net/roomlist.c
++++ b/port/runtime/net/roomlist.c
+@@ -850,6 +850,39 @@ uint16_t khdays_roomlist_buttons(uint16_t buttons)
+                      : 0;
+     }
+     keep_cursor();
++    {
++        /* KHDAYS_AUTO_ROOM=host|join (the browser's rooms, whose players are set before the game starts): the list
++         * creates this copy's room at once, or joins the first room it hears of (the room's own network has no
++         * other) */
++        static int auto_role = -1;
++        static u32 auto_at;
++        if (auto_role < 0) {
++            const char *v = getenv("KHDAYS_AUTO_ROOM");
++            auto_role = v == NULL ? 0 : strcmp(v, "host") == 0 ? 1 : strcmp(v, "join") == 0 ? 2 : 0;
++        }
++        if (auto_role == 1 && mode == KHDAYS_ROOMS_LIST && !create_pending && !join_pending && frames - auto_at > 60u) {
++            auto_at = frames;
++            if (room_name.n == 0) {
++                nickname(&room_name);
++            }
++            khdays_net_room_details(text_of(&room_name), "");
++            text_clear(&session_name);
++            text_append(&session_name, text_of(&room_name), room_name.n);
++            create_pending = 1;
++        } else if (auto_role == 2 && mode == KHDAYS_ROOMS_LIST && !join_pending && frames - auto_at > 60u) {
++            for (int i = 0; i < row_count; ++i) {
++                if (rows[i].kind == KHDAYS_ROOMROW_ROOM && !rows[i].room.locked) {
++                    auto_at = frames;
++                    text_clear(&session_name);
++                    text_append(&session_name, names.s + ((uintptr_t)rows[i].text - 1),
++                                strlen(names.s + ((uintptr_t)rows[i].text - 1)));
++                    khdays_net_join_password(NULL);
++                    start_join(rows[i].room.id);
++                    break;
++                }
++            }
++        }
++    }
+     {
+         /* the press that ends the typing (a gamepad's A) does nothing else */
+         const int was_editing = editing;
+diff --git a/port/runtime/scripts/api_deck.c b/port/runtime/scripts/api_deck.c
+index 4787bb9..3eca008 100644
+--- a/port/runtime/scripts/api_deck.c
++++ b/port/runtime/scripts/api_deck.c
+@@ -434,3 +434,90 @@ void khdays_api_deck_open(KhdaysMod *m)
+     luaL_newlib(m->L, deck);
+     lua_setglobal(m->L, "deck");
+ }
++
++/* The browser's rooms (web/pilot_web.c, KHDAYS_DECK): the deck a player picked in the room, laid out as deck.give
++ * lays a panel (the first cell the camp would let it take), in the order given, with `open` cells open (the Slot
++ * Releasers for it). The panels the player owned are replaced; a panel that finds no cell is left out and counted in
++ * `skipped`. Written only when it differs from the deck as it is. Returns the panels set, -1 when the deck may not
++ * change now (no game, or a camp page holds it). */
++int khdays_deck_fill(const unsigned short *ids, int n, int open, int *skipped)
++{
++    Deck now, d;
++    int placed = 0;
++    *skipped = 0;
++    if (khdays_link_deck_busy() != NULL || !read_deck(&now)) {
++        return -1;
++    }
++    d = now;
++    memset(d.cells, 0, sizeof(d.cells));
++    for (int id = 1; id < KHDAYS_LINK_ITEMS; ++id) {
++        KhdaysLinkPanel p;
++        if (khdays_link_panel(id, &p)) {
++            d.owned[id] = 0;
++        }
++    }
++    open = open < KHDAYS_LINK_DECK_OPEN ? KHDAYS_LINK_DECK_OPEN : open > KHDAYS_LINK_DECK_CELLS ? KHDAYS_LINK_DECK_CELLS : open;
++    d.owned[KHDAYS_LINK_DECK_OPENER] = (unsigned char)(open - KHDAYS_LINK_DECK_OPEN);
++    for (int i = 0; i < n; ++i) {
++        KhdaysLinkPanel p;
++        short under[KHDAYS_LINK_DECK_CELLS];
++        const int id = ids[i];
++        int at = -1;
++        if (id <= 0 || id >= KHDAYS_LINK_ITEMS || !khdays_link_panel(id, &p) || d.owned[id] >= COPIES_MAX ||
++            check(&d, under) != NULL) {
++            ++*skipped;
++            continue;
++        }
++        ++d.owned[id];
++        /* (a one-cell panel goes on a panel's cells first, where one takes it: a Level Up on an LV Doubler, a
++         * magic on a Magic LV; then a cell of its own) */
++        for (int pass = p.shape >= 0 ? 1 : 0; at < 0 && pass < 2; ++pass) {
++            for (int c = 0; at < 0 && c < KHDAYS_LINK_DECK_CELLS; ++c) {
++                if ((pass == 1 || under[c] >= 0) && may_set(&d, id, &p, c, under)) {
++                    at = c;
++                }
++            }
++        }
++        if (at < 0) {
++            --d.owned[id];
++            ++*skipped;
++            continue;
++        }
++        d.cells[at] = (unsigned short)id;
++        ++placed;
++        if (p.shape < 0 && under[at] >= 0) {
++            ++*skipped; /* (counted apart: `skipped` >> 16 has the panels set on others' cells) */
++            *skipped += 0xffff;
++        }
++    }
++    {
++        short under[KHDAYS_LINK_DECK_CELLS];
++        if (check(&d, under) != NULL) {
++            return -1;
++        }
++    }
++    if (memcmp(d.cells, now.cells, sizeof(d.cells)) != 0 || memcmp(d.owned, now.owned, sizeof(d.owned)) != 0) {
++        for (int id = 0; id < KHDAYS_LINK_ITEMS; ++id) {
++            if (d.owned[id] != now.owned[id]) {
++                khdays_link_set_item(id, d.owned[id]);
++            }
++        }
++        khdays_link_set_deck(d.cells);
++    }
++    return placed;
++}
++
++/* A panel's size for the room's deck builder: its cells (0 when it is no panel), | 0x100 a link panel (set on another
++ * panel's cells), | category << 12. */
++int khdays_deck_panel_info(int id)
++{
++    KhdaysLinkPanel p;
++    int cells = 0;
++    if (id <= 0 || id >= KHDAYS_LINK_ITEMS || !khdays_link_panel(id, &p)) {
++        return 0;
++    }
++    for (int bit = 0; bit < 64; ++bit) {
++        cells += p.shape < 0 ? bit == 0 : (int)(p.cells >> bit & 1u);
++    }
++    return cells | (is_link(&p) ? 0x100 : 0) | (p.category & 15) << 12;
++}
+diff --git a/port/runtime/scripts/scripts.c b/port/runtime/scripts/scripts.c
+index 88ece55..f891e51 100644
+--- a/port/runtime/scripts/scripts.c
++++ b/port/runtime/scripts/scripts.c
+@@ -731,6 +731,9 @@ void khdays_scripts_mission_start(void)
+     field_begun = 0;
+     lost = 0;
+     fell_at = 0;
++#if defined(__EMSCRIPTEN__) || defined(KHDAYS_ARMENIABOT)
++    { extern void khdays_web_mission_start(void); khdays_web_mission_start(); } /* web/pilot_web.c */
++#endif
+     if (tracing > 0) {
+         fprintf(stderr, "mods-trace: mission start: mission %d\n", khdays_link_mission());
+     }
+@@ -759,6 +762,9 @@ void khdays_scripts_mission_end(int mission, int rank, int complete)
+     const int given_up = khdays_link_flag(KHDAYS_LINK_GIVEN_UP);
+     khdays_autosave_mission_end(); /* the port's autosave hears the same moment (runtime/menus/autosave.h) */
+     khdays_link_next_seed();
++#if defined(__EMSCRIPTEN__) || defined(KHDAYS_ARMENIABOT)
++    { extern void khdays_web_mission_end(int, int, const char *); khdays_web_mission_end(mission, rank, ending(given_up)); }
++#endif
+     if (tracing > 0) {
+         fprintf(stderr, "mods-trace: mission end: mission %d, rank %d, complete %d, given up %d, %s\n", mission, rank,
+                 complete, given_up, ending(given_up));
