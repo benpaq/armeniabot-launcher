@@ -34,10 +34,16 @@ else {
   const walk = (d, depth) => { if (depth > 7) return; let es; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const e of es) { if (!e.isDirectory()) continue; const p = path.join(d, e.name); if (/Microsoft\.VC\d+\.CRT$/i.test(e.name) && /\\x64\\/i.test(p + '\\') && !/onecore|debug/i.test(p)) search.push(p); else walk(p, depth + 1); } };
   for (const v of vs) walk(v, 0);
 }
+// the newest redistributable first: an app-local MSVCP140.dll older than the compiler that built the game can crash
+// it (Visual Studio also keeps older ones, VC142 14.29, beside its own)
+const ver = d => { const m = /\\MSVC\\(\d+)\.(\d+)\.(\d+)/i.exec(d); return m ? [+m[1], +m[2], +m[3]] : [0, 0, 0]; };
+const rank = d => (d === rel ? [999, 0, 0] : ver(d));
+search.sort((a, b) => { const x = rank(a), y = rank(b); return y[0] - x[0] || y[1] - x[1] || y[2] - x[2]; });
+console.log('CRT folders, newest first:', search.slice(0, 4).join(' | '));
 for (const n of names) {
   if (!/^(vcruntime|msvcp|concrt|vccorlib)/i.test(n) && !/^SDL/i.test(n)) continue;
   const hit = search.map(d => path.join(d, n)).find(p => fs.existsSync(p));
-  if (hit) { fs.copyFileSync(hit, path.join(out, n)); console.log('copied', hit); } else console.log('NOT FOUND', n);
+  if (hit) { fs.copyFileSync(hit, path.join(out, n)); console.log('copied', hit); } else { console.log('NOT FOUND', n); process.exitCode = 1; }
 }
 for (const n of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) fs.copyFileSync(path.join(root, n), path.join(out, n));
 // the port's installer's starting settings (its controls preset), for a player with none yet (src/native/kh.js)
