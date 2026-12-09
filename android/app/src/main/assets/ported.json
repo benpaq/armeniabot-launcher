@@ -15,6 +15,10 @@
     },
     "rogue": {
       "title": "PokéRogue"
+    },
+    "crystal": {
+      "title": "Procedural Crystal",
+      "native": true
     }
   }
 }
