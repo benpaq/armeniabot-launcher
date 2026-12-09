@@ -32,7 +32,7 @@ final class Games {
    * a new build made ready stayed "Not available yet" until android.json listed it too). A live entry with
    * "off": true takes a game out again.
    */
-  private static JSONObject list(Context c) {
+  static JSONObject list(Context c) {
     JSONObject out;
     try (InputStream in = c.getAssets().open("ported.json")) {
       out = new JSONObject(read(in)).getJSONObject("games");
