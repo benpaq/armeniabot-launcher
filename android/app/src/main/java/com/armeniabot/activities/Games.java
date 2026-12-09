@@ -27,7 +27,8 @@ final class Games {
     return out.toString(StandardCharsets.UTF_8.name());
   }
 
-  private static JSONObject list(Context c) {
+  /** id -> { title, rom? }: the live list kept from the last start, or the built-in one. */
+  static JSONObject list(Context c) {
     String cached = c.getSharedPreferences("games", Context.MODE_PRIVATE).getString("live", null);
     if (cached != null) {
       try { return new JSONObject(cached).getJSONObject("games"); } catch (Exception ignored) { /* the built-in list */ }
