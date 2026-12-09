@@ -178,11 +178,11 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       emit, log
     }),
     // Quest 64: the N64 core built for Windows (q64host.dll + mupen64plus_next_libretro.dll), driven by
-    // the bot's own Quest 64 page in a window of its own (quest64.js, q64-preload.js); OpenGL ES through the ANGLE
-    // DLLs beside the app's exe
+    // the bot's own Quest 64 page in a window of its own (quest64.js, q64-preload.js); OpenGL ES through ANGLE's
+    // DLLs in native\quest64\angle (scripts/fetch-angle.js: Electron 44+ keeps its own ANGLE inside the exe)
     quest64: createQuest64({
       server, dataDir: path.join(dataRoot, 'quest64'), binDir: q64Bin(app),
-      angleDir: process.platform === 'win32' ? path.dirname(process.execPath) : '',
+      angleDir: process.platform === 'win32' ? path.join(nativeRoot(app), 'quest64', 'angle') : '',
       roms: { folder: roms.folder },
       openWindow: (url, o) => quest64Page(url, o),
       emit, log

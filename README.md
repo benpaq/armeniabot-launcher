@@ -115,8 +115,9 @@ library marks every game **PORT** (gold) or **WEB** (blue) under its cover and i
   `mupen64plus_next_libretro.dll` (EmulatorJS's fork, pinned commit, + `native/quest64/src/core.patch`: the web's
   rollback snapshots and picture resize, plus `rb_use_mem`). The core's memory is an ArrayBuffer of the page
   (`rb_use_mem` before `retro_init`; RDRAM at offset 0, the cartridge at 8 MB), so the page's scripts read and write the
-  N64's RAM as on the web. It draws with OpenGL ES 3 through the app's own ANGLE (`libEGL.dll` / `libGLESv2.dll` beside
-  the exe; WARP when there's no GPU) into an offscreen buffer the page copies to its canvas; sound goes through the
+  N64's RAM as on the web. It draws with OpenGL ES 3 through ANGLE (`libEGL.dll` / `libGLESv2.dll` in
+  `native/quest64/angle/`, from Electron 43's release by `scripts/fetch-angle.js`, sha256-checked: Electron 44+ keeps
+  ANGLE inside its exe; WARP when there's no GPU) into an offscreen buffer the page copies to its canvas; sound goes through the
   page's Web Audio. **Plays in step with web players:** no `-ffast-math`, `Q64_NATIVE` (no FPU rounding modes, as in
   wasm), cached interpreter: 900 frames of Quest 64 gave the same RAM as the web core, so native and web players share
   one party. Savestates are RetroArch's `RASTATE` format on both. Built on Linux with mingw-w64

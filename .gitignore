@@ -4,4 +4,5 @@ src/build.json
 *.log
 native/love/
 native/quest64/bin/
+native/quest64/angle/*.dll
 native/ruffle/

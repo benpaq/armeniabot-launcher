@@ -74,7 +74,9 @@
         "to": "native/quest64",
         "filter": [
           "icon.png",
-          "bin/*.dll"
+          "bin/*.dll",
+          "angle/*.dll",
+          "angle/LICENSE"
         ]
       },
       {

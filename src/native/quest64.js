@@ -3,10 +3,10 @@
 //
 // On the web, Quest 64 is the bot's page (games/quest64/quest64/web: the party lobby, the HUD, the fun spells, cars and
 // ragdolls, the lockstep netcode with rollback) on EmulatorJS's WebAssembly build of the mupen64plus-next N64 core. Here
-// the same core (same source, same rollback and resize changes: native/quest64/core) is built as a Windows program
-// (mupen64plus_next_libretro.dll), with a small libretro frontend of ours (q64host.dll, native/quest64/q64host.c):
-// the N64 runs on the PC's own CPU, and draws with its GPU through OpenGL ES (ANGLE, the libEGL.dll and libGLESv2.dll
-// that ship beside the app's exe, as Chromium uses them).
+// the same core (same source, same rollback and resize changes: native/quest64/src/core.patch) is built as a Windows
+// program (mupen64plus_next_libretro.dll), with a small libretro frontend of ours (q64host.dll, native/quest64/src/
+// q64host.c): the N64 runs on the PC's own CPU, and draws with its GPU through OpenGL ES (ANGLE: libEGL.dll and
+// libGLESv2.dll in native/quest64/angle, Chromium's own, from scripts/fetch-angle.js).
 //
 // The page stays the bot's own, unchanged in what it does, so every Quest 64 update reaches the PC with no app build.
 // It runs in a window of its own (q64-preload.js), which gives it window.armeniaNativeQ64: the page's q64core.js uses
@@ -116,7 +116,8 @@ function createQuest64(opts) {
       fs.appendFileSync(logFile, `${new Date().toISOString().slice(11, 23)} ${line}\n`);
     } catch { /* fine */ }
   }
-  const ready = () => fs.existsSync(bin.host) && fs.existsSync(bin.core);
+  const ready = () => fs.existsSync(bin.host) && fs.existsSync(bin.core)
+    && (!angleDir || (fs.existsSync(path.join(angleDir, 'libEGL.dll')) && fs.existsSync(path.join(angleDir, 'libGLESv2.dll'))));
 
   function launch({ ticket }) {
     if (session && !session.over) { session.front(); return { ok: true, already: true }; }

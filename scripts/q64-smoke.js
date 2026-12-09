@@ -1,6 +1,6 @@
 'use strict';
 // Quest 64's emulator in a real app window, as the game runs it: Electron opens a window with the Quest 64 preload
-// (src/native/q64-preload.js: koffi, the app's own ANGLE on Windows, q64host + the core from native/quest64/bin or
+// (src/native/q64-preload.js: koffi, ANGLE on Windows (scripts/fetch-angle.js), q64host + the core from native/quest64/bin or
 // ARMENIABOT_Q64_BIN), and a page that loads a made-up cartridge (test/fixtures/q64-cart.js) through
 // window.armeniaNativeQ64.load, as q64core.js does, then runs frames, reads the N64's memory, and saves + loads a state.
 //   npx electron scripts/q64-smoke.js        (exit code 0 = it all worked; the CI's Windows test job runs it)
@@ -17,7 +17,7 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), 'q64smoke-'));
 const logFile = path.join(work, 'quest64-native.log');
 const info = {
   pass: 'ab'.repeat(24), host: bin.host, core: bin.core,
-  angle: process.platform === 'win32' ? path.dirname(process.execPath) : '',
+  angle: process.platform === 'win32' ? path.join(ROOT, 'native', 'quest64', 'angle') : '',
   work: path.join(work, 'run'), system: path.join(work, 'system'), log: logFile
 };
 const done = (code, msg) => {

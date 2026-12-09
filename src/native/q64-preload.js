@@ -26,7 +26,7 @@ let lib = null;
 function bind() {
   if (lib) return lib;
   const koffi = require('koffi');
-  // ANGLE (the app's own libEGL.dll / libGLESv2.dll, beside its exe) first, so the emulator's DLLs find it
+  // ANGLE (libGLESv2.dll, then libEGL.dll, from native\quest64\angle) first, so the emulator's DLLs find it loaded
   if (info.angle) for (const n of ['libGLESv2.dll', 'libEGL.dll']) { try { koffi.load(path.join(info.angle, n)); } catch (e) { say(`[q64] ${n}: ${e.message}`); } }
   const L = koffi.load(info.host);
   const f = s => L.func(s);

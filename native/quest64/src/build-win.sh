@@ -5,7 +5,7 @@
 #                                  rb_use_mem (the emulator's memory lives in the page's ArrayBuffer) and Q64_NATIVE
 #                                  (no FPU rounding modes and no -ffast-math, so it plays in step with the web's wasm)
 #   q64host.dll                    a small libretro frontend (q64host.c) the app window loads with koffi
-# Both draw with OpenGL ES 3 through the libEGL.dll / libGLESv2.dll (ANGLE) that ship beside the app's exe.
+# Both draw with OpenGL ES 3 through ANGLE's libEGL.dll / libGLESv2.dll (native/quest64/angle, scripts/fetch-angle.js).
 #
 #   apt-get install mingw-w64 libegl-dev libgles-dev git make
 #   native/quest64/src/build-win.sh <out dir>
