@@ -103,6 +103,10 @@
       {
         "from": "native/nook",
         "to": "native/nook"
+      },
+      {
+        "from": "native/mk64",
+        "to": "native/mk64"
       }
     ]
   },
