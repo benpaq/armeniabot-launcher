@@ -30,6 +30,8 @@ const SAVE_NAME = /^(?![ .])[A-Za-z0-9 _.+-]{1,64}$/;
 const SCRIPT_NAME = /^[0-9]{3}_[a-z0-9_]{1,40}\.rb$/;
 const PRELOAD_NAME = /^[a-z0-9_]{1,40}\.rb$/;
 const ORG = 'armeniabot Activities';
+// JSON with every character past ASCII written as \uXXXX
+const asciiJson = v => JSON.stringify(v, null, 2).replace(/[\u007f-\uffff]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 function createFusion(opts) {
   const { server, fetch, dataDir, appData, emit = () => {}, log = console } = opts;
@@ -137,10 +139,12 @@ function createFusion(opts) {
       }
       // the save folder: one per save slot (mkxp-z makes %APPDATA%\<org>\<app>)
       const app = `fusion-${uid}-${slot}`;
-      fs.writeFileSync(path.join(gameDir, 'mkxp.json'), JSON.stringify({
+      // (plain ASCII only: the engine guesses the file's text encoding first, and a guess it can't convert from
+      // crashes it before its window opens; seen on Windows with the é of Pokémon)
+      fs.writeFileSync(path.join(gameDir, 'mkxp.json'), asciiJson({
         windowTitle: 'Pokémon Infinite Fusion', dataPathOrg: ORG, dataPathApp: app, preloadScript: preload,
         enableReset: false, winResizable: true
-      }, null, 2));
+      }));
       const saveDir = rt.saveDir ? rt.saveDir(ORG, app) : path.join(appData, ORG, app);
       fs.mkdirSync(saveDir, { recursive: true });
       // the slot's files from the page (the newest copy, the bot's or this PC's): the rest of the game's save files go
@@ -288,4 +292,4 @@ function createFusion(opts) {
   };
 }
 
-module.exports = { createFusion, SAVE_NAME };
+module.exports = { asciiJson, createFusion, SAVE_NAME };

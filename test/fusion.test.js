@@ -79,3 +79,10 @@ test('fusion: copies from the player\'s own game folder, says so when a download
   assert.strictEqual(typeof copyFrom, 'function');
   assert.strictEqual(gitBlob(Buffer.from('hi\n')), '45b983be36b73c0788dc9cbcb76cbb80fc7bb057');
 });
+
+test('fusion: the engine\'s mkxp.json is plain ASCII (the engine crashes on a text encoding it guesses wrong)', () => {
+  const { asciiJson } = require('../src/native/fusion');
+  const t = asciiJson({ windowTitle: 'Pokémon Infinite Fusion', n: 1 });
+  assert.ok(!/[^\x00-\x7f]/.test(t));
+  assert.strictEqual(JSON.parse(t).windowTitle, 'Pokémon Infinite Fusion');
+});
