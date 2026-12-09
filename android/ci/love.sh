@@ -18,7 +18,11 @@ sed -i "s/abiFilters 'armeabi-v7a', 'arm64-v8a'$/abiFilters 'armeabi-v7a', 'arm6
 sed -i 's/minifyEnabled true/minifyEnabled false/' love/build.gradle
 grep -q "'arm64-v8a', 'x86_64'" love/build.gradle || { echo "abiFilters not patched"; exit 1; }
 SDKM="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
-yes | "$SDKM" --install "ndk;25.2.9519653" > /dev/null
+set +o pipefail          # (yes ends on a broken pipe once the licences are taken)
+yes 2>/dev/null | "$SDKM" --install "ndk;25.2.9519653" | tail -3
+set -o pipefail
+NDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/ndk/25.2.9519653"
+[ -x "$NDK/ndk-build" ] || { echo "NDK 25.2.9519653 is missing"; exit 1; }
 chmod +x gradlew
 ./gradlew --no-daemon -q :love:assembleNormalRelease
 mkdir -p "$(dirname "$DEST")"
