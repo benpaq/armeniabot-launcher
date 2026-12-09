@@ -1,2 +1,4 @@
-New game: Pokémon Infinite Fusion. Touch buttons on the screen (a D-pad, A, B, RUN, ITEMS, L, R and LINK), and a typing box with your phone's keyboard when the game asks for a name.
-Your Infinite Fusion saves are the same ones as on Discord, the web and the PC app.
+New game: Pokémon Platinum. It has on-screen buttons: hold your phone sideways and the D-pad and L are on the left, A B X Y and R on the right; hold it upright and the buttons sit under the game, like a DS. TOUCH SCREEN and POKéTCH buttons open the DS touch screen and the watch.
+Tap the game's own menus too: the battle menus, the naming screen's letters and YES / NO work with a finger.
+Bring your own Pokémon Platinum (USA) file once (it stays on your phone). Your Platinum saves are the same ones as on Discord, the web and the PC app.
+Your phone's Back button is the game's B, and on the saves screen it takes you back to the library. A controller works too, and the on-screen buttons step aside when one connects (the game menu ☰ shows or hides them).
