@@ -241,8 +241,15 @@ final class Shortcuts {
     return out;
   }
 
+  /** The name a game's shortcut was made with (the "Opening…" card uses it, even for a game the list no longer has). */
+  static String title(Context c, String game) {
+    String t = games(c).get(game);
+    return t != null ? t : prefs(c).getString("title:" + game, game);
+  }
+
   private static ShortcutInfoCompat info(Context c, String game, String title, int rank) {
     String label = TextUtils.isEmpty(title) ? game : title;
+    if (!label.equals(prefs(c).getString("title:" + game, null))) prefs(c).edit().putString("title:" + game, label).apply();
     return new ShortcutInfoCompat.Builder(c, idOf(game))
         .setShortLabel(label.length() > 25 ? label.substring(0, 24) + "…" : label)
         .setLongLabel(label)

@@ -1,3 +1,3 @@
 New: home screen shortcuts for each game. Press "Add to home screen" under a game's Play button, and a tap on that icon opens the app straight into the game, no library on the way.
 You can also long-press the app's own icon: every game in the app is in that list, and you can drag one out onto your home screen.
-The icons use each game's cover art.
+The icons use each game's cover art, or its name in the game's own colours.

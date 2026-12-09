@@ -32,6 +32,8 @@ jobs:
         run: npm ci
       - name: Get LÖVE 11.5 for the native ports (checked against its sha256)
         run: node scripts/fetch-love.js
+      - name: Get Ruffle (Flash) for Club Penguin's native port (checked against its sha256)
+        run: node scripts/fetch-ruffle.js
       - name: Test
         run: npm test
       - name: Stamp the build number

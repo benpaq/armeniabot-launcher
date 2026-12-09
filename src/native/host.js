@@ -2,7 +2,8 @@
 // The native ports in the app (2026-12-06): games that run as a Windows program of their own instead of their web
 // page in the app's built-in browser. Only Procedural Crystal so far (crystal.js): its Lua game on LÖVE 11.5, the
 // engine it was made for, with the files it plays coming from the bot every start (so the PC and the web always play
-// the same build); and Custom Emerald (creator.js, app build 18), the same engine's Gen 3 side; Gold Guy Drop (drop.js, app build 23). The engine (love.exe
+// the same build); and Custom Emerald (creator.js, app build 18), the same engine's Gen 3 side; Gold Guy Drop (drop.js, app build 23); Club Penguin (waddle.js, app build 24), a Flash game, on Ruffle's own desktop
+// program (ruffle.exe, scripts/fetch-ruffle.js) instead of LÖVE. The engine (love.exe
 // and its DLLs, from love2d.org: scripts/fetch-love.js) and the native layer (native/common, shared, plus
 // native/<game>) ship inside the app; nothing of the game itself does, and never a ROM.
 //
@@ -14,6 +15,7 @@ const { createCrystal } = require('./crystal');
 const { createCreator } = require('./creator');
 const { createBoundless } = require('./boundless');
 const { createDrop } = require('./drop');
+const { createWaddle } = require('./waddle');
 
 // where the engine and the native layers are: inside the installed app (resources\native), or the repo's own
 // native\ folder when the app runs from its source (npm start; ARMENIABOT_LOVE for a LÖVE somewhere else)
@@ -23,6 +25,12 @@ function nativeRoot(app) {
 function loveExe(app) {
   if (process.env.ARMENIABOT_LOVE) return process.env.ARMENIABOT_LOVE;
   return path.join(nativeRoot(app), 'love', process.platform === 'win32' ? 'love.exe' : 'love');
+}
+
+// Ruffle, the Flash player Club Penguin runs on (its desktop program; ARMENIABOT_RUFFLE for one somewhere else)
+function ruffleExe(app) {
+  if (process.env.ARMENIABOT_RUFFLE) return process.env.ARMENIABOT_RUFFLE;
+  return path.join(nativeRoot(app), 'ruffle', process.platform === 'win32' ? 'ruffle.exe' : 'ruffle');
 }
 
 // a picture (any format Chromium reads) as 24 x 24 RGBA, the way the game wants a friend's Discord picture
@@ -56,7 +64,9 @@ function encodeFrame(nativeImage, rgba, width, height) {
   return 'data:image/jpeg;base64,' + img.toJPEG(80).toString('base64');
 }
 
-const PORTS = ['crystal', 'creator', 'boundless', 'drop'];
+const PORTS = ['crystal', 'creator', 'boundless', 'drop', 'waddle'];
+// ports on Ruffle (Flash), not LÖVE
+const ON_RUFFLE = new Set(['waddle']);
 // ports that are plain LÖVE games already and need no native layer of the app's (native/<id>)
 const NO_LAYER = new Set(['drop']);
 const ROM_FILTER = {
@@ -66,8 +76,8 @@ const ROM_FILTER = {
 };
 
 function createNative({ app, net, nativeImage, dialog, shell, roms, server, userAgent, getWindow, send, BrowserWindow, ipcMain, log = console }) {
-  const has = id => PORTS.includes(id) && fs.existsSync(loveExe(app)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
-    && fs.existsSync(path.join(nativeRoot(app), 'common', 'native', 'init.lua'))));
+  const has = id => PORTS.includes(id) && (ON_RUFFLE.has(id) ? fs.existsSync(ruffleExe(app)) : fs.existsSync(loveExe(app)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
+    && fs.existsSync(path.join(nativeRoot(app), 'common', 'native', 'init.lua')))));
   const shims = id => [path.join(nativeRoot(app), 'common'), path.join(nativeRoot(app), id)];
   const dataRoot = path.join(app.getPath('userData'), 'native');
   // what happened, for the library page; the library's window comes forward when the game hands back to it
@@ -138,6 +148,14 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       runtime: () => ({ exe: loveExe(app), args: [] }),
       saveRoot: () => path.join(app.getPath('appData'), process.platform === 'win32' || process.platform === 'darwin' ? 'LOVE' : 'love'),
       emit, log
+    }),
+    // Club Penguin (app build 24): the Flash game on Ruffle's desktop program; the app stands in for the local Waddle
+    // Forever server the game expects, with its files and sockets coming from the bot's island (waddle.js)
+    waddle: createWaddle({
+      server, fetch: (url, o) => net.fetch(url, o), WebSocket: globalThis.WebSocket || null,
+      dataDir: path.join(dataRoot, 'waddle'),
+      runtime: () => ({ exe: ruffleExe(app), args: [] }),
+      emit, log
     })
   };
 
@@ -196,4 +214,4 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
   };
 }
 
-module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, nativeRoot, PORTS, NO_LAYER };
+module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, ruffleExe, nativeRoot, PORTS, NO_LAYER, ON_RUFFLE };
