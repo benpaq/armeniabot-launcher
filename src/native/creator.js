@@ -139,6 +139,37 @@ function startMissing(bundle) {
 }
 const startersReady = b => { const m = startMissing(b); return m.starters === 3 && m.lines === 3 && m.birch; };
 
+// a boss animation in shiny colours: each of its colours moves the way the nearest colour of the front picture
+// moved in the shiny front (the page's creator-game.js shinyLike)
+function shinyLike(px, front, shiny) {
+  const out = Buffer.from(px);
+  if (!front || !shiny) return out;
+  const seen = new Set(), list = [];
+  for (let i = 0; i < front.length; i += 4) {
+    if (front[i + 3] < 128) continue;
+    const k = front[i] + ',' + front[i + 1] + ',' + front[i + 2];
+    if (!seen.has(k)) { seen.add(k); list.push([front[i], front[i + 1], front[i + 2], shiny[i], shiny[i + 1], shiny[i + 2]]); }
+  }
+  if (!list.length) return out;
+  const memo = new Map();
+  for (let j = 0; j < out.length; j += 4) {
+    if (out[j + 3] < 128) continue;
+    const key = out[j] + ',' + out[j + 1] + ',' + out[j + 2];
+    let hit = memo.get(key);
+    if (!hit) {
+      let best = list[0], bd = Infinity;
+      for (const a of list) {
+        const dr = a[0] - out[j], dg = a[1] - out[j + 1], db = a[2] - out[j + 2], dd = dr * dr + dg * dg + db * db;
+        if (dd < bd) { bd = dd; best = a; }
+      }
+      hit = [0, 1, 2].map(c => Math.max(0, Math.min(255, out[j + c] + best[3 + c] - best[c])));
+      memo.set(key, hit);
+    }
+    out[j] = hit[0]; out[j + 1] = hit[1]; out[j + 2] = hit[2];
+  }
+  return out;
+}
+
 // the bundle -> the game's /tmp/creator/ files ({ name: Buffer }), the page's writeBundle
 // decode(dataUrl) -> { width, height, rgba } | null (Electron's nativeImage)
 function bundleFiles(bundle, decode) {
@@ -158,6 +189,13 @@ function bundleFiles(bundle, decode) {
     }
     if (pics[1]) m.backY = Math.max(0, bottomGap(pics[1]) - 4);
     if (f.cry) files[`${d}/cry.wav`] = b64bytes(f.cry);
+    // a boss animation (Creator build 18): a 64 x 64n strip of frames, played in boss and legendary battles
+    const n = Math.max(0, Math.min(64, Math.floor(+m.bossFrames || 0)));
+    const boss = n > 0 ? pic(f.boss, 64, 64 * n) : null;
+    if (boss) {
+      files[`${d}/boss.rgba`] = boss;
+      files[`${d}/boss_shiny.rgba`] = shinyLike(boss, pics[0], pics[2]);
+    } else m.bossFrames = 0;
   }
   const SIZES = { title: [128, 128], logo: [184, 80] };
   for (const [key, url] of Object.entries(bundle.art || {})) {
@@ -173,7 +211,7 @@ function bundleFiles(bundle, decode) {
       moves: m.moves, growth: m.growth, catchRate: m.catchRate, expYield: m.expYield, gender: m.gender,
       category: capWords(m.category), height: Math.max(1, Math.round((+m.height || 1) * 10)), weight: Math.max(1, Math.round((+m.weight || 20) * 10)),
       credit: m.credit, blurb: m.blurb || '',
-      evos: m.evos || [], frontY: m.frontY || 0, anim: m.anim == null ? null : m.anim, backAnim: m.backAnim == null ? null : m.backAnim,
+      evos: m.evos || [], frontY: m.frontY || 0, anim: m.anim == null ? null : m.anim, bossFrames: m.bossFrames || 0, bossFps: m.bossFps || 10, backAnim: m.backAnim == null ? null : m.backAnim,
       cryEnv: m.anim === 'cry' && m.files && m.files.cry ? cryEnvelope(b64bytes(m.files.cry)) : null,
       backY: m.backY || 0 })),
     wild: a.wild || {}, trainers: a.trainers || {}, gifts: a.gifts || {}, starters: a.starters || [], story: a.story || {},
@@ -587,4 +625,4 @@ function createCreator(opts) {
   };
 }
 
-module.exports = { createCreator, emeraldRomIn, bundleFiles, startMissing, startersReady, toLua, cryEnvelope, scaleNearest, EMERALD_SHA1 };
+module.exports = { createCreator, emeraldRomIn, bundleFiles, shinyLike, startMissing, startersReady, toLua, cryEnvelope, scaleNearest, EMERALD_SHA1 };

@@ -2,7 +2,7 @@
 // Custom Emerald's app side (src/native/creator.js): the page's creator-game.js in Node, and the starters' gate
 const test = require('node:test');
 const assert = require('node:assert');
-const { bundleFiles, startMissing, startersReady, toLua, scaleNearest, cryEnvelope, emeraldRomIn } = require('../src/native/creator');
+const { bundleFiles, shinyLike, startMissing, startersReady, toLua, scaleNearest, cryEnvelope, emeraldRomIn } = require('../src/native/creator');
 const { parsePackages } = require('../src/native/gamefiles');
 
 const solid = (w, h, rgba) => ({ width: w, height: h, rgba: Buffer.alloc(w * h * 4).fill(Buffer.from(rgba)) });
@@ -40,6 +40,24 @@ test('a bundle becomes the game\'s /tmp/creator files, as the page wrote them', 
   assert.match(pack, /\["height"\]=5,\["weight"\]=25/);
   assert.match(pack, /\["frontY"\]=0/);
   assert.match(pack, /\["trainerNames"\]=\{\[5\]="BOB"\}/);
+});
+
+test('a boss animation becomes its frames and the same in shiny colours', () => {
+  // 2 frames, 64x128, all red; the front is red, its shiny front blue
+  const strip = solid(64, 128, [200, 0, 0, 255]);
+  const front = solid(64, 64, [200, 0, 0, 255]), shiny = solid(64, 64, [0, 0, 200, 255]);
+  const bundle = { mons: [
+    { id: 8, name: 'boss', files: { front: 'F', front_shiny: 'S', boss: 'B' }, evos: [], bossFrames: 2, bossFps: 12 },
+    { id: 9, name: 'plain', files: { front: 'F' }, evos: [], bossFrames: 3 }] };
+  const files = bundleFiles(bundle, url => (url === 'F' ? front : url === 'S' ? shiny : url === 'B' ? strip : null));
+  assert.strictEqual(files['creator/8/boss.rgba'].length, 64 * 128 * 4);
+  assert.deepStrictEqual([...files['creator/8/boss.rgba'].subarray(0, 4)], [200, 0, 0, 255]);
+  assert.deepStrictEqual([...files['creator/8/boss_shiny.rgba'].subarray(0, 4)], [0, 0, 200, 255]);
+  assert.ok(!files['creator/9/boss.rgba'], 'no picture, no animation');
+  const pack = files['creator/pack.lua'].toString();
+  assert.match(pack, /\["bossFrames"\]=2,\["bossFps"\]=12/);
+  assert.match(pack, /\["bossFrames"\]=0,\["bossFps"\]=10/);
+  assert.deepStrictEqual([...shinyLike(Buffer.from([1, 2, 3, 0]), null, null)], [1, 2, 3, 0]);
 });
 
 test('Lua tables, pictures and cries the way the page made them', () => {
