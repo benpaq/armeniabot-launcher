@@ -22,6 +22,9 @@
     "crystal": {
       "title": "Procedural Crystal",
       "native": true
+    },
+    "fusion": {
+      "title": "Pokémon Infinite Fusion"
     }
   }
 }
