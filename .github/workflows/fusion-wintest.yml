@@ -19,6 +19,7 @@ jobs:
         with:
           node-version: 22
       - name: A sound device (the machine has none; the game's sound needs one)
+        continue-on-error: true
         uses: LABSN/sound-ci-helpers@v1
       - name: Mesa (software OpenGL) for the game
         shell: pwsh
