@@ -11,11 +11,12 @@ name: Android app
 on:
   push:
     branches: [main]
-    paths: ['android/**', 'native/common/**', 'native/crystal/**', '.github/workflows/android.yml']
+    paths: ['android/**', '.github/workflows/android.yml']
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
+  # (one group per branch: several branches test their Android changes at once, by hand, and must not cancel each other)
   group: android-${{ github.ref }}
   cancel-in-progress: true
 env:
@@ -31,17 +32,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      # LÖVE 11.5 for Android, the native ports' engine: built from love-android's source (android/ci/love.sh), kept in
-      # the cache until that script changes (the native build takes a while)
-      - name: LÖVE for Android (cached)
-        id: love
-        uses: actions/cache@v4
-        with:
-          path: android/app/libs
-          key: love-android-${{ hashFiles('android/ci/love.sh') }}
-      - name: LÖVE for Android (build)
-        if: steps.love.outputs.cache-hit != 'true'
-        run: bash android/ci/love.sh android/app/libs/love.aar
       - name: Signing key
         id: key
         shell: bash
