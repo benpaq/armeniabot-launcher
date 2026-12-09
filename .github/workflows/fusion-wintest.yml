@@ -18,6 +18,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: A sound device (the machine has none; the game's sound needs one)
+        uses: LABSN/sound-ci-helpers@v1
       - name: Mesa (software OpenGL) for the game
         shell: pwsh
         env:
@@ -41,6 +43,11 @@ jobs:
           New-Item -ItemType Directory -Force $game | Out-Null
           Copy-Item mesa\x64\opengl32.dll, mesa\x64\libgallium_wgl.dll $game
           node test/fusion-win/run.js
+      - name: Why the game stopped (Windows' own error report)
+        if: always()
+        shell: pwsh
+        run: |
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000, 1001, 1026 } -MaxEvents 6 -ErrorAction SilentlyContinue | ForEach-Object { $_.TimeCreated; $_.Message; '----' }
       - name: The save folder
         if: always()
         shell: pwsh
