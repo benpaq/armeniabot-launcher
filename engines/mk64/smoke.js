@@ -38,6 +38,11 @@ srv.listen(0, '127.0.0.1', () => {
   g.stdout.on('data', out);
   g.stderr.on('data', out);
   g.on('error', err => { console.error(`[smoke] could not start it: ${err.message}`); process.exit(1); });
-  g.on('exit', code => { console.log(`[smoke] the game ended (${code})`); process.exit(ok ? 0 : 1); });
+  // it must leave by itself, cleanly, once told to quit (not killed, not a crash on the way out)
+  g.on('exit', (code, sig) => {
+    console.log(`[smoke] the game ended (${code === null ? sig : code})`);
+    if (ok && code !== 0) console.error('[smoke] the game did not quit cleanly');
+    process.exit(ok && code === 0 ? 0 : 1);
+  });
   setTimeout(() => { console.error('[smoke] no hello in time'); try { g.kill(); } catch { /* gone */ } process.exit(1); }, wait);
 });

@@ -382,10 +382,15 @@ index 652568f..c75ff72 100644
      {
          std::unique_lock<std::mutex> Lock(audio.mutex);
 diff --git a/src/port/Game.cpp b/src/port/Game.cpp
-index cb6da2b..60af4e4 100644
+index cb6da2b..ecee66e 100644
 --- a/src/port/Game.cpp
 +++ b/src/port/Game.cpp
-@@ -936,6 +936,13 @@ void CM_ResetAudio(void) {
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ #include <libultraship.h>
+ #include <typeinfo>
+ 
+@@ -936,6 +937,13 @@ void CM_ResetAudio(void) {
  #ifdef __EMSCRIPTEN__
  extern "C" void mk64_web_run(void (*frame)(void));
  extern "C" void rb_mk64_init(void);
@@ -399,7 +404,7 @@ index cb6da2b..60af4e4 100644
  #endif
  
  void push_frame() {
-@@ -986,6 +993,9 @@ extern "C"
+@@ -986,6 +994,9 @@ extern "C"
      // load_wasm();
  #ifdef __EMSCRIPTEN__
      rb_mk64_init();   // (rollback, web_rb64.c) SDL's heap is kept out of it: before SDL's first allocation
@@ -409,7 +414,7 @@ index cb6da2b..60af4e4 100644
  #endif
      GameEngine::Create();
      audio_init();
-@@ -1019,8 +1029,13 @@ extern "C"
+@@ -1019,8 +1030,16 @@ extern "C"
      // the browser runs the game: one game frame per 1/30 s, from requestAnimationFrame (mk64_web.cpp)
      mk64_web_run(push_frame);
  #else
@@ -418,6 +423,9 @@ index cb6da2b..60af4e4 100644
 +    if (gMk64Bridge) {
 +        // the app's page paces the game (30 game frames a second; online it waits for the frame's pads)
 +        mk64_native_run(push_frame, mk64_window_running);
++        // the app owns saves and settings: leave without the engine's teardown (it can crash on Windows)
++        fflush(nullptr);
++        std::_Exit(0);
 +    } else {
 +        while (WindowIsRunning()) {
 +            push_frame();
@@ -6409,10 +6417,10 @@ index 0000000..56bc27f
 +#endif
 diff --git a/src/port/mk64_native.cpp b/src/port/mk64_native.cpp
 new file mode 100644
-index 0000000..e3aa4b5
+index 0000000..c2e4f02
 --- /dev/null
 +++ b/src/port/mk64_native.cpp
-@@ -0,0 +1,255 @@
+@@ -0,0 +1,261 @@
 +// Native build (the armeniabot PC app's Mario Kart 64 port, 2026-12-09): the same online hooks as the browser build
 +// (mk64_web.cpp), answered over a local line to the app instead of the page's JavaScript.
 +//
@@ -6475,10 +6483,17 @@ index 0000000..e3aa4b5
 +static uint8_t* sFace[8];
 +static std::vector<uint8_t> sIn;
 +
++// the app owns the saves (the game writes default.sav at once) and the settings: leave without the engine's
++// teardown, which can crash on Windows when it runs half way through a start
++[[noreturn]] static void leaveNow(void) {
++    fflush(nullptr);
++    std::_Exit(0);
++}
 +static void bridgeLost(const char* why) {
 +    if (!sQuit) printf("[bridge] the app's line is gone (%s): closing\n", why);
 +    sQuit = true;
 +    if (sSock != BAD_SOCK) { closesock(sSock); sSock = BAD_SOCK; }
++    leaveNow();
 +}
 +
 +static bool sendAll(const uint8_t* p, size_t n) {
@@ -6524,7 +6539,7 @@ index 0000000..e3aa4b5
 +            }
 +            continue;
 +        }
-+        if (t == 'q') { sQuit = true; printf("[bridge] the app closes the game\n"); return 0; }
++        if (t == 'q') { sQuit = true; printf("[bridge] the app closes the game\n"); leaveNow(); }
 +        out.assign(b.begin() + 1, b.end());
 +        return t;
 +    }
@@ -6564,8 +6579,7 @@ index 0000000..e3aa4b5
 +        if (sSock != BAD_SOCK) closesock(sSock);
 +        sSock = BAD_SOCK;
 +        sQuit = true;
-+        gMk64Bridge = 1;   // (started by the app, which is gone: don't run as a plain game)
-+        return;
++        leaveNow();   // (started by the app, which is gone: don't run as a plain game)
 +    }
 +    int one = 1;
 +    setsockopt(sSock, IPPROTO_TCP, TCP_NODELAY, (const char*) &one, sizeof one);
