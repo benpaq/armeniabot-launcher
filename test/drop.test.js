@@ -41,8 +41,8 @@ test('native Gold Guy Drop: files, cloud save, sounds, score, #1, leaderboard, b
     if (p === 'game.data') return res.end(love);
     if (p === 'api/save' && req.method === 'GET') return json(res, cloud);
     if (p === 'api/save') { posted.saves.push(JSON.parse(await body(req))); return json(res, { at: 9000 }); }
-    if (p === 'api/sounds') return json(res, { sounds: [{ name: 'neegy', file: 'sounds/neegy.ogg', v: '1' }, { name: 'x', file: 'sounds/../../evil.ogg', v: '1' }] });
-    if (p === 'sounds/neegy.ogg') return res.end('OggS');
+    if (p === 'api/sounds') return json(res, { sounds: [{ name: 'neegy', file: 'sounds/neegy.ogg', v: '1' }, { name: 'music', file: 'sounds/music.ogg', v: '1' }, { name: 'x', file: 'sounds/../../evil.ogg', v: '1' }] });
+    if (p === 'sounds/neegy.ogg' || p === 'sounds/music.ogg') return res.end('OggS');
     if (p === 'api/score') { posted.scores.push(JSON.parse(await body(req))); return json(res, { better: true, place: 1, of: 2, first: true }); }
     if (p === 'api/board') return json(res, { modes: [{ id: 'sprint_10l', rows: [{ place: 1, name: 'benpaq', me: true }] }], overall: [] });
     res.writeHead(404); res.end();
@@ -74,7 +74,7 @@ test('native Gold Guy Drop: files, cloud save, sounds, score, #1, leaderboard, b
   const saw = JSON.parse(fs.readFileSync(path.join(saveDir, 'fake-saw.json'), 'utf8'));
   assert.strictEqual(saw.love, 'this is game.love');
   assert.strictEqual(saw.restored, 'from the bot');
-  assert.deepStrictEqual(saw.sounds, ['neegy.ogg']);
+  assert.deepStrictEqual(saw.sounds.sort(), ['music.ogg', 'neegy.ogg']);
   assert.ok(saw.files.includes('ggd_board.json'));
   assert.ok(!saw.files.includes('ggd_cmd.json'));
   assert.strictEqual(posted.scores.length, 1);

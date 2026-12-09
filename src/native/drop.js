@@ -9,7 +9,7 @@
 // What the game's page (drop/index.html) does, this file does, with the same addresses on the bot:
 //   - the save folder (%APPDATA%\LOVE\armeniabot-drop-<id>) is the cloud save: GET api/save before the start (the
 //     newer one wins: the bot's `at` against the one this PC last had), POST api/save when it changes and at the end
-//   - the custom sounds (api/sounds: neegy, first) go into the save folder as ggd_sounds/<name>.<ext>
+//   - the custom sounds and music (api/sounds: neegy, first, menu, music, music2..9) go into the save folder as ggd_sounds/<name>.<ext>
 //   - what the game says (lines "GGD:{json}" over the bridge): score -> api/score, then the leaderboard (api/board)
 //     into ggd_board.json for the game's LEADERBOARD screen; a new #1 -> ggd_cmd.json {do:'first'} (the game plays
 //     the #1 sound); board -> api/board; back -> the library
@@ -165,7 +165,7 @@ function createDrop(opts) {
         const j = r.ok ? await r.json() : { sounds: [] };
         for (const s of (j.sounds || [])) {
           const name = path.basename(String(s.file || ''));
-          if (!/^(neegy|first)\.(ogg|mp3|wav|flac)$/.test(name)) continue;
+          if (!/^(neegy|first|menu|music[2-9]?)\.(ogg|mp3|wav|flac)$/.test(name)) continue;
           const got = await fetch(`${base}sounds/${name}?v=${encodeURIComponent(s.v || '')}`);
           if (!got.ok) continue;
           writeIn(`ggd_sounds/${name}`, Buffer.from(await got.arrayBuffer()));
