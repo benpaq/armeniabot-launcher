@@ -1,0 +1,12 @@
+LIBRARY libEGL.dll
+EXPORTS
+eglBindAPI
+eglChooseConfig
+eglCreateContext
+eglCreatePbufferSurface
+eglGetDisplay
+eglGetError
+eglGetProcAddress
+eglInitialize
+eglMakeCurrent
+eglQueryString

@@ -9,6 +9,11 @@
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
   <!-- home screen shortcuts for each game on Android 7 (8 and newer ask the launcher itself: Shortcuts.java) -->
   <uses-permission android:name="com.android.launcher.permission.INSTALL_SHORTCUT" android:maxSdkVersion="25" />
+  <!-- LÖVE (the native ports): OpenGL ES 2, and the phone's buzz for games that use it -->
+  <uses-permission android:name="android.permission.VIBRATE" />
+  <uses-feature android:glEsVersion="0x00020000" />
+  <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+  <uses-feature android:name="android.hardware.gamepad" android:required="false" />
 
   <application
       android:label="armeniabot Activities"
@@ -28,6 +33,25 @@
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
     </activity>
+    <!-- the native ports (NativeGames.java): LÖVE in a process and a task of its own, like the PC app's game window -->
+    <activity
+        android:name=".LoveActivity"
+        android:label="Procedural Crystal"
+        android:process=":love"
+        android:taskAffinity="com.armeniabot.activities.game"
+        android:launchMode="singleTask"
+        android:exported="false"
+        android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+        android:screenOrientation="fullUser"
+        android:resizeableActivity="false"
+        android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
+    <activity
+        android:name=".PickActivity"
+        android:taskAffinity="com.armeniabot.activities.game"
+        android:excludeFromRecents="true"
+        android:exported="false"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    <service android:name=".NativeService" android:exported="false" />
     <receiver android:name=".ReminderReceiver" android:exported="false">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED" />

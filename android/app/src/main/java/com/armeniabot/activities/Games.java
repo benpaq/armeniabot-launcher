@@ -54,7 +54,7 @@ final class Games {
     return out;
   }
 
-  /** id -> { ported, builtin, installed, online, rom }: what the library's armeniaNative.state(id) gives. */
+  /** id -> { ported, builtin, installed, online, rom, native }: what the library's armeniaNative.state(id) gives. */
   static JSONObject states(Context c) {
     JSONObject out = new JSONObject();
     JSONObject l = list(c);
@@ -66,6 +66,9 @@ final class Games {
         JSONObject s = new JSONObject();
         s.put("ported", true).put("builtin", true).put("installed", true).put("online", true);
         if (g.optBoolean("rom")) s.put("rom", true);
+        // a native port (LÖVE in the app, NativeGames) when the list says so and this build has one; the live list can
+        // turn it off ("native": false) and the game's web page plays instead
+        if (g.optBoolean("native") && NativeGames.hasPort(id)) s.put("native", true);
         out.put(id, s);
       } catch (Exception ignored) { /* skip it */ }
     }
