@@ -30,6 +30,10 @@
       "package.json"
     ],
     "asar": true,
+    "asarUnpack": [
+      "node_modules/koffi/**",
+      "node_modules/@koromix/**"
+    ],
     "win": {
       "target": [
         {
@@ -66,6 +70,16 @@
         "to": "native/boundless"
       },
       {
+        "from": "native/quest64",
+        "to": "native/quest64",
+        "filter": [
+          "icon.png",
+          "bin/*.dll",
+          "angle/*.dll",
+          "angle/LICENSE"
+        ]
+      },
+      {
         "from": "native/fusion",
         "to": "native/fusion"
       },
@@ -89,6 +103,7 @@
     ]
   },
   "dependencies": {
+    "koffi": "^3.4.1",
     "yauzl": "^3.4.0"
   }
 }

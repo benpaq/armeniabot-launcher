@@ -1,6 +1,12 @@
 {
   "about": "What each build of the app brought, in plain words. Shown once after an update (changelog.js): every build newer than the one this PC had. Add the next build's entry here with its changes.",
   "builds": {
+    "31": [
+      "Quest 64 is a native PORT now: PLAY opens it in its own window, and the N64 inside is a real PC program instead of the browser one.",
+      "It's still the same party: you play together with friends on Discord and the web, with the same mods, spells and saves.",
+      "The first time, Quest 64 finds your cartridge in the ROMs folder by itself (Quest 64 (USA) as .z64, .n64, .v64 or inside a .zip).",
+      "F11 or Alt+Enter switch Quest 64 between full screen and a window."
+    ],
     "30": [
       "Pokémon Infinite Fusion is a native PORT now: the game's own Windows program, not a browser. PLAY opens your save slots in a window of their own, and the game starts beside it.",
       "The first start downloads the game from its own GitHub page (2.4 GB, once; after that only the files that changed), or copies it from your own Infinite Fusion folder if you have one.",
