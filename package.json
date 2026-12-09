@@ -80,6 +80,10 @@
         ]
       },
       {
+        "from": "native/fusion",
+        "to": "native/fusion"
+      },
+      {
         "from": "native/love",
         "to": "native/love",
         "filter": [

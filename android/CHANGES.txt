@@ -1,4 +1,2 @@
-Procedural Crystal is in the Android app, as its own program on your phone (the real game engine, not a web page), like the PC app's port.
-The first time, the app downloads the game from the bot (about 50 MB; after that only what changed) and asks you to pick your Pokémon Crystal ROM (.gbc, or a .zip with it) with Android's file picker. The ROM stays on your phone.
-Your save is the same one as in Discord, on the web and on the PC, and you play in the same world with everyone else. The game's own touch buttons are on, and it turns with your phone.
-START > LIBRARY saves and takes you back to the library; PLAYING in the library takes you back to the game.
+New game: Pokémon Infinite Fusion. Touch buttons on the screen (a D-pad, A, B, RUN, ITEMS, L, R and LINK), and a typing box with your phone's keyboard when the game asks for a name.
+Your Infinite Fusion saves are the same ones as on Discord, the web and the PC app.

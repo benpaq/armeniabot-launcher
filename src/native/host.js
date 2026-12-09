@@ -4,7 +4,8 @@
 // engine it was made for, with the files it plays coming from the bot every start (so the PC and the web always play
 // the same build); and Custom Emerald (creator.js, app build 18), the same engine's Gen 3 side; Gold Guy Drop (drop.js, app build 23); Club Penguin (waddle.js, app build 24), a Flash game, on Ruffle's own desktop
 // program (ruffle.exe, scripts/fetch-ruffle.js) instead of LÖVE;
-// Chrono Trigger (belthasar.js, app build 27): the Belthasar C engine as a Windows program, downloaded from the bot. The engine (love.exe
+// Chrono Trigger (belthasar.js, app build 27): the Belthasar C engine as a Windows program, downloaded from the bot;
+// Pokémon Infinite Fusion (fusion.js, app build 30), a Windows game already: its own Game.exe. The engine (love.exe
 // and its DLLs, from love2d.org: scripts/fetch-love.js); and Quest 64 (quest64.js), not a LÖVE game: its N64
 // emulator core built for Windows under the bot's own Quest 64 page, in a window of the app's (q64-preload.js); and the native layer (native/common, shared, plus
 // native/<game>) ship inside the app; nothing of the game itself does, and never a ROM.
@@ -17,6 +18,7 @@ const { createCrystal } = require('./crystal');
 const { createCreator } = require('./creator');
 const { createBoundless } = require('./boundless');
 const { createDrop } = require('./drop');
+const { createFusion } = require('./fusion');
 const { createRogue } = require('./rogue');
 const { createQuest64 } = require('./quest64');
 const { createWaddle } = require('./waddle');
@@ -69,19 +71,32 @@ function encodeFrame(nativeImage, rgba, width, height) {
   return 'data:image/jpeg;base64,' + img.toJPEG(80).toString('base64');
 }
 
-const PORTS = ['crystal', 'creator', 'boundless', 'drop', 'waddle', 'belthasar', 'rogue', 'quest64'];
+const PORTS = ['crystal', 'creator', 'boundless', 'drop', 'waddle', 'belthasar', 'rogue', 'fusion', 'quest64'];
 // ports on Ruffle (Flash), not LÖVE
 const ON_RUFFLE = new Set(['waddle', 'belthasar']);
 // ports that are plain LÖVE games already and need no native layer of the app's (native/<id>)
 const NO_LAYER = new Set(['drop']);
 // ports whose engine is not LÖVE: their own program, from the bot (Windows only; ARMENIABOT_CT_ENGINE elsewhere, for tests)
-const OWN_ENGINE = { belthasar: () => process.platform === 'win32' || !!process.env.ARMENIABOT_CT_ENGINE };
+// (Infinite Fusion: the game's own Game.exe, downloaded with the game; ARMENIABOT_FUSION_RUNNER elsewhere, for tests)
+const OWN_ENGINE = {
+  belthasar: () => process.platform === 'win32' || !!process.env.ARMENIABOT_CT_ENGINE,
+  fusion: () => process.platform === 'win32' || !!process.env.ARMENIABOT_FUSION_RUNNER
+};
 // ports that are web games at heart (no LÖVE): the game installed on this PC in a window of its own (rogue.js)
 const WINDOW_PORTS = new Set(['rogue']);
 // what the library says about how such a port runs (state(id).nativeNote; the library's PORT line)
 const NOTES = {
   rogue: 'PORT: installed on this PC and opening in a window of its own. PokéRogue is a web game at heart, so it runs on the app\'s built-in engine, but its pictures and sounds are kept on this PC, so it starts fast.'
 };
+// Infinite Fusion's engine: the game's own Game.exe (Windows); elsewhere only for tests (ARMENIABOT_FUSION_RUNNER=wine)
+function fusionRuntime(gameDir) {
+  const runner = process.env.ARMENIABOT_FUSION_RUNNER;
+  if (process.platform !== 'win32' && runner) {
+    const appdata = process.env.ARMENIABOT_FUSION_APPDATA;
+    return { exe: runner, args: ['Game.exe'], saveDir: appdata ? (org, app) => path.join(appdata, org, app) : null };
+  }
+  return { exe: path.join(gameDir, 'Game.exe'), args: [] };
+}
 // ports that don't run on LÖVE at all (Quest 64: an N64 emulator core of its own, native/quest64)
 const NOT_LOVE = new Set(['quest64']);
 // Quest 64's emulator files (q64host + the core): resources\native\quest64\bin, or ARMENIABOT_Q64_BIN (tests)
@@ -193,6 +208,21 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       icon: () => { const f = path.join(dataRoot, 'rogue', 'files', 'logo512.png'); return fs.existsSync(f) ? f : path.join(__dirname, '..', 'icon.png'); },
       emit, log
     }),
+    // Pokémon Infinite Fusion (app build 30): the real Windows game (Game.exe) with the game's files from its own
+    // GitHub, and the bot's own Infinite Fusion page (save slots, co-op, the saves on the bot) in a window beside it
+    // (fusion.js, fusion-preload.js)
+    fusion: createFusion({
+      server, fetch: (url, o) => net.fetch(url, o),
+      dataDir: path.join(dataRoot, 'fusion'),
+      appData: app.getPath('appData'),
+      runtime: gameDir => fusionRuntime(gameDir),
+      openPage: (url, o) => pageWindow(url, o, { title: 'Pokémon Infinite Fusion', icon: path.join(nativeRoot(app), 'fusion', 'icon.png'), preload: 'fusion-preload.js', bg: '#0d0f1a' }),
+      pickFolder: async () => {
+        const r = await dialog.showOpenDialog(getWindow() || undefined, { title: 'Pick your Infinite Fusion folder (the one with Game.exe)', properties: ['openDirectory'] });
+        return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+      },
+      emit, log
+    }),
     // Quest 64: the N64 core built for Windows (q64host.dll + mupen64plus_next_libretro.dll), driven by
     // the bot's own Quest 64 page in a window of its own (quest64.js, q64-preload.js); OpenGL ES through ANGLE's
     // DLLs in native\quest64\angle (scripts/fetch-angle.js: Electron 44+ keeps its own ANGLE inside the exe)
@@ -209,7 +239,7 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
   function boundlessPage(url, o) {
     return pageWindow(url, o, { title: 'Pokémon Boundless', icon: path.join(nativeRoot(app), 'boundless', 'native', 'icon.png'), preload: 'boundless-preload.js', bg: '#0b1018' });
   }
-  // a game's page in a window of its own (Boundless, Chrono Trigger): closed() when it closes, reloaded() each time
+  // a game's page in a window of its own (Boundless, Chrono Trigger, Infinite Fusion): closed() when it closes, reloaded() each time
   // it loads (again)
   function pageWindow(url, { closed, reloaded }, look) {
     const w = new BrowserWindow({
@@ -307,6 +337,19 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       ipcMain.on(`rogue:${ch}`, (e, a) => { if (games.rogue.owns(e.sender)) games.rogue.ipc(ch, a); });
     }
   }
+  if (ipcMain) {
+    // (only Infinite Fusion's page window is heard on these)
+    const from = e => games.fusion.owns(e.sender);
+    for (const ch of ['prepare', 'in', 'pile', 'page-status', 'close']) {
+      ipcMain.on(`fusion:${ch}`, (e, ...a) => { if (from(e)) games.fusion.ipc(ch, ...a); });
+    }
+    for (const ch of ['copy-from', 'start']) {
+      ipcMain.handle(`fusion:${ch}`, async (e, ...a) => {
+        if (!from(e)) return { error: 'Not this window.' };
+        try { return await games.fusion.ipc(ch, ...a); } catch (err) { throw new Error(err.message || String(err)); }
+      });
+    }
+  }
   return {
     has,
     note: id => NOTES[id] || '',
@@ -324,4 +367,4 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
   };
 }
 
-module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, ruffleExe, nativeRoot, q64Bin, PORTS, NO_LAYER, ON_RUFFLE, OWN_ENGINE, WINDOW_PORTS, NOTES, NOT_LOVE };
+module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, ruffleExe, nativeRoot, fusionRuntime, q64Bin, PORTS, NO_LAYER, ON_RUFFLE, OWN_ENGINE, WINDOW_PORTS, NOTES, NOT_LOVE };
