@@ -137,6 +137,8 @@ public class MainActivity extends Activity {
     if (i.getBooleanExtra("test_reminder", false)) { i.removeExtra("test_reminder"); Reminder.show(this, false); }
     // (and the real path: ask the bot first, then show it unless today's Daily is finished)
     if (i.getBooleanExtra("test_reminder_check", false)) { i.removeExtra("test_reminder_check"); Reminder.checkThenShow(this, null); }
+    // (and the file picker with a ROM input like the games' (accept=".gba"), loaded as if from the bot)
+    if (i.getBooleanExtra("test_picker", false)) { i.removeExtra("test_picker"); web.loadDataWithBaseURL(SERVER + "/", asset("picker-test.html"), "text/html", "utf-8", null); return; }
     String open = i.getStringExtra(EXTRA_OPEN);
     if (open == null) return;
     i.removeExtra(EXTRA_OPEN);
@@ -345,17 +347,54 @@ public class MainActivity extends Activity {
     public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
       if (fileCallback != null) fileCallback.onReceiveValue(null);
       fileCallback = cb;
-      try { startActivityForResult(params.createIntent(), FILES); }
+      try { startActivityForResult(pickIntent(params), FILES); }
       catch (Exception e) { fileCallback = null; cb.onReceiveValue(null); return false; }
       return true;
     }
+  }
+
+  /**
+   * The file picker for a page's file input. WebView's own params.createIntent() takes the input's first accept entry
+   * as the file type, and a game's ROM input says accept=".gba" (an extension, not a type), so Android's picker greyed
+   * out every file. An extension in the list (or nothing) shows every file and the page checks what it got; a list of
+   * real types (image/png) still narrows it. Several files when the input takes several.
+   */
+  static Intent pickIntent(WebChromeClient.FileChooserParams params) {
+    java.util.LinkedHashSet<String> types = new java.util.LinkedHashSet<>();
+    boolean any = false;
+    String[] accept = params.getAcceptTypes();
+    if (accept != null) {
+      for (String entry : accept) {
+        if (entry == null) continue;
+        for (String one : entry.split(",")) {
+          String t = one.trim().toLowerCase(java.util.Locale.ROOT);
+          if (t.isEmpty()) continue;
+          if (t.indexOf('/') > 0) types.add(t); else any = true;
+        }
+      }
+    }
+    Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+    i.addCategory(Intent.CATEGORY_OPENABLE);
+    if (any || types.isEmpty()) i.setType("*/*");
+    else if (types.size() == 1) i.setType(types.iterator().next());
+    else { i.setType("*/*"); i.putExtra(Intent.EXTRA_MIME_TYPES, types.toArray(new String[0])); }
+    if (params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+    return i;
   }
 
   @Override
   protected void onActivityResult(int code, int result, Intent data) {
     super.onActivityResult(code, result, data);
     if (code == FILES && fileCallback != null) {
-      fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+      Uri[] picked = null;
+      if (result == RESULT_OK && data != null && data.getClipData() != null && data.getClipData().getItemCount() > 0) {
+        android.content.ClipData clip = data.getClipData();
+        picked = new Uri[clip.getItemCount()];
+        for (int n = 0; n < picked.length; n++) picked[n] = clip.getItemAt(n).getUri();
+      } else {
+        picked = WebChromeClient.FileChooserParams.parseResult(result, data);
+      }
+      fileCallback.onReceiveValue(picked);
       fileCallback = null;
     }
   }

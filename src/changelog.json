@@ -2,6 +2,12 @@
   "about": "What each build of the app brought, in plain words. Shown once after an update (changelog.js): every build newer than the one this PC had. Add the next build's entry here with its changes.",
   "builds": {
     "26": [
+      "Club Penguin is a native PORT now: PLAY opens it on Ruffle's own Windows program (the Flash player), in a window of its own, with no browser.",
+      "It's the same island and the same penguin as in Discord and on the web, and you see everyone there wherever they play from. Your coins, clothes, igloo and puffles are kept on the bot, as always.",
+      "Rooms you've already visited load from your PC, so getting around is faster after the first trip.",
+      "F11 or Alt+Enter switch Club Penguin between full screen and a window. Settings has \"Club Penguin: play the WEB version\" to go back to the old way."
+    ],
+    "27": [
       "PokéRogue is a PORT now: PLAY opens it in a window of its own, with its own taskbar button, so the library stays free while you play. Move the mouse to the top left for LIBRARY and FULL SCREEN; F11 or Alt+Enter work too.",
       "PokéRogue's pictures, sounds and texts are kept on this PC once the game has used them, so later starts load from your disk instead of the bot. If the bot can't be reached, it still opens with this PC's copy of your saves.",
       "Your PokéRogue saves are the same ones on the bot as before (Discord, the web and this app all share them), and the last save goes up before the window closes.",

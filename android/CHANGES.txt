@@ -1,5 +1,8 @@
-New: PokéRogue plays in the Android app. Its touch screen sits under the game, the game fills the whole screen while you play, and the screen stays on.
+New game: Pokémon Boundless. Bring your own ROMs like on the web: the app's file picker now lets you choose .gba files (before, every file was greyed out).
+On a phone the game draws with the screen's real pixels, so the picture is bigger and sharper. Turn the phone sideways and the picture sits above SELECT and START, and SAVES, RULES, LOOK and CHAT move out of the way of the game's own ••• button.
+Your Boundless saves are the same ones as on Discord, the web and the PC app.
+New game: PokéRogue. Its touch screen sits under the game, the game fills the whole screen while you play, and the screen stays on.
 Your phone's Back button is the game's B. The game's "‹ Library" button takes you back to the library.
 PokéRogue's pictures and sounds are kept on your phone once the game has used them, so later starts are faster and use less data.
 Your PokéRogue saves are the same ones as on Discord, the web and the PC app.
-Fixed: a game made ready in a new build of the app (like Gold Guy Drop) showed "Not available yet" until the online list had it too.
+Fixed: games made ready in a new build of the app (like Gold Guy Drop) showed "Not available yet" on phones that had already opened the app, until the online list had them too.
