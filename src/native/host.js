@@ -2,7 +2,8 @@
 // The native ports in the app (2026-12-06): games that run as a Windows program of their own instead of their web
 // page in the app's built-in browser. Only Procedural Crystal so far (crystal.js): its Lua game on LÖVE 11.5, the
 // engine it was made for, with the files it plays coming from the bot every start (so the PC and the web always play
-// the same build); and Custom Emerald (creator.js, app build 18), the same engine's Gen 3 side; Gold Guy Drop (drop.js, app build 23). The engine (love.exe
+// the same build); and Custom Emerald (creator.js, app build 18), the same engine's Gen 3 side; Gold Guy Drop (drop.js, app build 23);
+// Chrono Trigger (belthasar.js, app build 27): the Belthasar C engine as a Windows program, downloaded from the bot. The engine (love.exe
 // and its DLLs, from love2d.org: scripts/fetch-love.js) and the native layer (native/common, shared, plus
 // native/<game>) ship inside the app; nothing of the game itself does, and never a ROM.
 //
@@ -14,6 +15,7 @@ const { createCrystal } = require('./crystal');
 const { createCreator } = require('./creator');
 const { createBoundless } = require('./boundless');
 const { createDrop } = require('./drop');
+const { createBelthasar } = require('./belthasar');
 
 // where the engine and the native layers are: inside the installed app (resources\native), or the repo's own
 // native\ folder when the app runs from its source (npm start; ARMENIABOT_LOVE for a LÖVE somewhere else)
@@ -56,9 +58,11 @@ function encodeFrame(nativeImage, rgba, width, height) {
   return 'data:image/jpeg;base64,' + img.toJPEG(80).toString('base64');
 }
 
-const PORTS = ['crystal', 'creator', 'boundless', 'drop'];
+const PORTS = ['crystal', 'creator', 'boundless', 'drop', 'belthasar'];
 // ports that are plain LÖVE games already and need no native layer of the app's (native/<id>)
 const NO_LAYER = new Set(['drop']);
+// ports whose engine is not LÖVE: their own program, from the bot (Windows only; ARMENIABOT_CT_ENGINE elsewhere, for tests)
+const OWN_ENGINE = { belthasar: () => process.platform === 'win32' || !!process.env.ARMENIABOT_CT_ENGINE };
 const ROM_FILTER = {
   crystal: { title: 'Pick your Pokémon Crystal ROM', filters: [{ name: 'Pokémon Crystal (.gbc, or a .zip with it)', extensions: ['gbc', 'gb', 'zip'] }] },
   creator: { title: 'Pick your Pokémon Emerald ROM', filters: [{ name: 'Pokémon Emerald (.gba, or a .zip with it)', extensions: ['gba', 'zip'] }] },
@@ -66,8 +70,8 @@ const ROM_FILTER = {
 };
 
 function createNative({ app, net, nativeImage, dialog, shell, roms, server, userAgent, getWindow, send, BrowserWindow, ipcMain, log = console }) {
-  const has = id => PORTS.includes(id) && fs.existsSync(loveExe(app)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
-    && fs.existsSync(path.join(nativeRoot(app), 'common', 'native', 'init.lua'))));
+  const has = id => PORTS.includes(id) && (OWN_ENGINE[id] ? OWN_ENGINE[id]() : fs.existsSync(loveExe(app)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
+    && fs.existsSync(path.join(nativeRoot(app), 'common', 'native', 'init.lua')))));
   const shims = id => [path.join(nativeRoot(app), 'common'), path.join(nativeRoot(app), id)];
   const dataRoot = path.join(app.getPath('userData'), 'native');
   // what happened, for the library page; the library's window comes forward when the game hands back to it
@@ -138,17 +142,32 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       runtime: () => ({ exe: loveExe(app), args: [] }),
       saveRoot: () => path.join(app.getPath('appData'), process.platform === 'win32' || process.platform === 'darwin' ? 'LOVE' : 'love'),
       emit, log
+    }),
+    // Chrono Trigger (app build 27): the Belthasar engine as a Windows program (from the bot), and the bot's own
+    // Belthasar page (lobby, party, saves) in a window of the app's that starts it (belthasar.js, belthasar-preload.js)
+    belthasar: createBelthasar({
+      server, fetch: (url, o) => net.fetch(url, o),
+      dataDir: path.join(dataRoot, 'belthasar'),
+      // (ARMENIABOT_CT_ENGINE: an engine build somewhere else, e.g. a Linux one while working on the app)
+      runtime: () => (process.env.ARMENIABOT_CT_ENGINE ? { exe: process.env.ARMENIABOT_CT_ENGINE, args: [] } : null),
+      openPage: (url, o) => pageWindow(url, o, { title: 'Chrono Trigger', icon: path.join(__dirname, 'belthasar-icon.png'), preload: 'belthasar-preload.js', bg: '#0a0d2e', width: 1100, height: 760 }),
+      emit, log
     })
   };
 
   // the Boundless page's window: the bot's page only, no other site, a normal window the player can move
-  function boundlessPage(url, { closed }) {
+  function boundlessPage(url, o) {
+    return pageWindow(url, o, { title: 'Pokémon Boundless', icon: path.join(nativeRoot(app), 'boundless', 'native', 'icon.png'), preload: 'boundless-preload.js', bg: '#0b1018' });
+  }
+  // a game's page in a window of its own (Boundless, Chrono Trigger): closed() when it closes, reloaded() each time
+  // it loads (again)
+  function pageWindow(url, { closed, reloaded }, look) {
     const w = new BrowserWindow({
-      width: 960, height: 640, minWidth: 640, minHeight: 440, title: 'Pokémon Boundless',
-      icon: path.join(nativeRoot(app), 'boundless', 'native', 'icon.png'),
-      backgroundColor: '#0b1018', show: false, autoHideMenuBar: true,
+      width: look.width || 960, height: look.height || 640, minWidth: 640, minHeight: 440, title: look.title,
+      icon: look.icon,
+      backgroundColor: look.bg, show: false, autoHideMenuBar: true,
       webPreferences: {
-        preload: path.join(__dirname, 'boundless-preload.js'),
+        preload: path.join(__dirname, look.preload),
         contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false,
         backgroundThrottling: false, disableDialogs: true
       }
@@ -160,6 +179,7 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     wc.setWindowOpenHandler(({ url: to }) => { if (/^https?:/.test(to)) shell.openExternal(to).catch(() => {}); return { action: 'deny' }; });
     w.once('ready-to-show', () => { if (!w.isDestroyed()) w.show(); });
     w.on('closed', () => closed());
+    if (reloaded) wc.on('did-navigate', () => reloaded());
     w.loadURL(url);
     return {
       send: (ch, ...a) => { if (!w.isDestroyed()) wc.send(ch, ...a); },
@@ -179,6 +199,18 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     for (const ch of ['start', 'go', 'view', 'buttons', 'close']) {
       ipcMain.on(`boundless:${ch}`, (e, ...a) => { if (from(e)) games.boundless.ipc(ch, ...a); });
     }
+    // (only Chrono Trigger's page window is heard on these)
+    const fromCt = e => games.belthasar.owns(e.sender);
+    for (const ch of ['start', 'push', 'flag', 'view', 'close']) {
+      ipcMain.on(`belthasar:${ch}`, (e, ...a) => { if (fromCt(e)) games.belthasar.ipc(ch, ...a); });
+    }
+    // its sign-in: the library's own (what the library hands a game page in its frame)
+    ipcMain.handle('belthasar:signin', async e => {
+      if (!fromCt(e)) return null;
+      const w = getWindow();
+      if (!w || w.isDestroyed()) return null;
+      try { const t = await w.webContents.executeJavaScript('(window.__armeniaLibrary && window.__armeniaLibrary.token && window.__armeniaLibrary.token()) || ""'); return typeof t === 'string' ? t : null; } catch { return null; }
+    });
   }
   return {
     has,
@@ -196,4 +228,4 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
   };
 }
 
-module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, nativeRoot, PORTS, NO_LAYER };
+module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, nativeRoot, PORTS, NO_LAYER, OWN_ENGINE };

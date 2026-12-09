@@ -1,6 +1,13 @@
 {
   "about": "What each build of the app brought, in plain words. Shown once after an update (changelog.js): every build newer than the one this PC had. Add the next build's entry here with its changes.",
   "builds": {
+    "27": [
+      "Chrono Trigger is a native PORT now: the game runs as its own Windows program (no browser), downloaded from the bot the first time. The lobby, party and colours are the same page as on the web, in a window beside it.",
+      "Parties can mix players: you on the PC, friends on Discord or the web, all in the same adventure.",
+      "Playing alone, your save is on the bot now, so Discord, the web and this app continue the same one: whichever saved last is the one you continue.",
+      "F11 or Alt+Enter switch Chrono Trigger between full screen and a window.",
+      "SETTINGS: you can still play Chrono Trigger as the WEB version if you'd rather."
+    ],
     "23": [
       "New game: Gold Guy Drop, a falling-block game with a leaderboard for everyone on the bot. In this app it's a native PORT: its own window, no browser.",
       "Your Gold Guy Drop save is on the bot, so Discord, the web and this app all play the same one. Your scores go to the same leaderboard from everywhere.",
