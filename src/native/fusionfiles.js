@@ -182,7 +182,7 @@ async function prepareFusion({ manifest, base, fetch, dir, copyFolder = null, lo
   // the sprites the bot no longer has a newer copy of: back to the game's own (downloaded again next start)
   for (const p of Object.keys(over)) if (!(manifest.over || {})[p]) delete over[p];
   writeState(dir, { commit, over, at: Date.now() });
-  tell(true);
+  if (todo.length) tell(true);
   if (failed.length) throw new Error(`${failed.length} game files couldn't be downloaded (${failed[0]}). Start the game again to try again.`);
   return { dir, commit, fetched: files, notes };
 }

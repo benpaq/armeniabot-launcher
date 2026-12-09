@@ -43,7 +43,22 @@ jobs:
           New-Item -ItemType Directory -Force $game | Out-Null
           Copy-Item mesa\x64\opengl32.dll, mesa\x64\libgallium_wgl.dll $game
           node test/fusion-win/run.js
-      - name: Why the game stopped (Windows' own error report)
+      - name: The game under the debugger (ours, then the plain game)
+        if: always()
+        shell: pwsh
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          $cdb = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $cdb) { Write-Host 'no cdb'; exit 0 }
+          $game = "${{ runner.temp }}\fusion\native\fusion\game"
+          Set-Location $game
+          Get-Content mkxp.json
+          & $cdb.FullName -g -G -o -c ".lastevent; r; kn 40; lmf; q" .\Game.exe 2>&1 | Select-Object -Last 120
+          Write-Host '==== the plain game (no mkxp.json)'
+          Rename-Item mkxp.json mkxp.json.off
+          & $cdb.FullName -g -G -o -c ".lastevent; kn 40; q" .\Game.exe 2>&1 | Select-Object -Last 60
+
         if: always()
         shell: pwsh
         run: |
