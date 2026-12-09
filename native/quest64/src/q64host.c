@@ -446,7 +446,12 @@ Q64_API int q64_load(const char* name, const void* rom, unsigned rom_len, void* 
     R.init();
     memset(&gi, 0, sizeof(gi));
     gi.path = name; gi.data = rom; gi.size = rom_len; gi.meta = NULL;
-    if (!R.load_game(&gi)) { say("[q64host] the core could not load the game\n"); return -2; }
+    if (!R.load_game(&gi)) {
+        const unsigned char* b = (const unsigned char*)rom;
+        say("[q64host] the core could not load the game (%u bytes, %02x%02x%02x%02x)\n", rom_len,
+            rom_len > 3 ? b[0] : 0, rom_len > 3 ? b[1] : 0, rom_len > 3 ? b[2] : 0, rom_len > 3 ? b[3] : 0);
+        return -2;
+    }
     running = 1;
     for (i = 0; i < 4; i++) R.set_controller_port_device(i, RETRO_DEVICE_JOYPAD);
     memset(&av, 0, sizeof(av));

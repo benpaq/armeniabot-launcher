@@ -125,6 +125,8 @@ test('the real emulator runs a cartridge inside our memory, with savestates and 
   const koffi = require('koffi');
   if (process.platform === 'win32') {
     const angle = path.dirname(require('electron'));   // the libEGL.dll / libGLESv2.dll the app ships
+    // (their own DLLs beside them are found from the exe's folder in the app; node.exe lives elsewhere, so: PATH)
+    process.env.PATH = `${angle};${process.env.PATH}`;
     for (const n of ['libGLESv2.dll', 'libEGL.dll']) koffi.load(path.join(angle, n));
   }
   const b = binaries(BIN);

@@ -35,8 +35,11 @@ app.whenReady().then(async () => {
     show: false, width: 640, height: 480,
     webPreferences: { preload: path.join(ROOT, 'src', 'native', 'q64-preload.js'), contextIsolation: false, sandbox: false, nodeIntegration: false, backgroundThrottling: false }
   });
-  await win.loadURL('data:text/html,<canvas id=c></canvas>');
   const rom = cart(7).toString('base64');
+  // twice: the second time after the page reloads in the same window (a new copy of the core in the same process)
+  for (let round = 1; round <= 2; round++) {
+  if (round === 1) await win.loadURL('data:text/html,<canvas id=c></canvas>');
+  else await new Promise(ok => { win.webContents.once('did-finish-load', ok); win.webContents.reload(); });
   const r = await win.webContents.executeJavaScript(`(async () => {
     const N = window.armeniaNativeQ64;
     if (!N || typeof N.load !== 'function') return { err: 'no armeniaNativeQ64' };
@@ -63,5 +66,8 @@ app.whenReady().then(async () => {
   const gl = r.lines.join(' ');
   const ok = r.c30 > 0 && r.c30 % 7 === 0 && r.c50 > r.c30 && r.back && r.again === r.c50 && r.rb && r.size && r.ran === 73
     && (process.platform !== 'win32' || /ANGLE|Direct3D|D3D/i.test(gl));
-  done(ok ? 0 : 1, ok ? `OK: the emulator ran in an app window (${gl})` : 'FAIL: see above');
+  if (!ok) return done(1, `FAIL (round ${round}): see above`);
+  console.log(`round ${round} OK`);
+  }
+  done(0, 'OK: the emulator ran in an app window, and again after the page reloaded');
 });

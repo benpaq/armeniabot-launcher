@@ -73,6 +73,7 @@ async function load({ rom, srm, canvas, log = () => {}, opts = {}, BTN, MAP }) {
   const mem = new ArrayBuffer(need);
   const HEAPU8 = new Uint8Array(mem);
   const z = rom instanceof Uint8Array ? rom : new Uint8Array(rom);
+  say(`[q64] cartridge: ${Object.prototype.toString.call(rom)} ${z.length} bytes`);
   const s = srm && srm.length ? (srm instanceof Uint8Array ? srm : new Uint8Array(srm)) : null;
   const rate = q.load('quest64.z64', z, z.length, mem, need, s, s ? s.length : 0);
   if (rate <= 0) throw new Error(`the N64 emulator could not start the game (${rate}); its log: ${info.log}`);
@@ -217,7 +218,8 @@ function fullscreenButton() {
     ? '<path d="M4.5 0v4.5H0M8.5 0v4.5H13M0 8.5h4.5V13M13 8.5H8.5V13"/>'
     : '<path d="M0 4.5V0h4.5M8.5 0H13v4.5M0 8.5V13h4.5M8.5 13H13V8.5"/>'}</svg>`;
   let on = false;
-  const draw = () => { b.innerHTML = `${icon(on)}${hud ? (on ? 'Window' : 'Full screen') : (on ? 'EXIT FULL SCREEN&nbsp; (F11)' : 'FULL SCREEN&nbsp; (F11)')}`; };
+  // (in the page's bar: the icon only, as its other small buttons, so the bar still fits)
+  const draw = () => { b.innerHTML = hud ? icon(on).replace('margin-right:6px', 'margin:0 1px') : `${icon(on)}${on ? 'EXIT FULL SCREEN&nbsp; (F11)' : 'FULL SCREEN&nbsp; (F11)'}`; b.title = on ? 'Leave full screen (F11)' : 'Full screen (F11)'; };
   draw();
   b.addEventListener('mousedown', e => e.preventDefault());   // (the game keeps the keyboard)
   b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); ipcRenderer.send('quest64:fullscreen'); });
