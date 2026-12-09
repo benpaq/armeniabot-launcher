@@ -1,0 +1,42 @@
+# Kingdom Hearts 358/2 Days's native program for the PC app (khdays-native.exe): khdays-port (the native Windows
+# port of the game's decompilation, github.com/Yokimitsuro/khdays-port) at its release, with the app's changes
+# (native/kh-src: the room's network through the app, the pilot that takes everyone into the mission, the
+# achievements' mission ends). It is built from source here; nothing of the game is in it (each player's own
+# cartridge is read on their PC). The result is this run's artifact, and build.yml fetches it into the app.
+name: KH 358/2 Days native program
+on:
+  push:
+    paths: ['native/kh-src/**', '.github/workflows/kh-native.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Get khdays-port and the decompilation
+        shell: bash
+        run: |
+          TAG=$(node -p "require('./native/kh-src/upstream.json').tag")
+          git clone --depth 1 --branch "$TAG" --recurse-submodules --shallow-submodules https://github.com/Yokimitsuro/khdays-port.git kh
+          git -C kh log -1 --format=%H
+          git -C kh/external/khdays-decomp log -1 --format=%H
+      - name: The app's changes
+        shell: bash
+        run: node native/kh-src/apply.js kh
+      - name: Build (Release)
+        run: |
+          py -m pip install pycparser
+          py kh\port\build.py --config Release
+      - name: Collect
+        shell: bash
+        run: node native/kh-src/collect.js kh out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: khdays-native
+          path: out/
