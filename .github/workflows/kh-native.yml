@@ -43,11 +43,33 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         shell: bash
         run: node native/kh-src/apply.js kh
+      - name: Python's pycparser (for prepare.py)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: python -m pip install "pycparser==3.0"
+      # prepare.py (about 40 minutes) depends only on the release: kept apart, so a change to the app's own files
+      # only compiles again
+      - name: Prepared before?
+        if: steps.cache.outputs.cache-hit != 'true'
+        id: gen
+        uses: actions/cache/restore@v4
+        with:
+          path: kh/build/port/gen-x64
+          key: khdays-gen-${{ hashFiles('native/kh-src/upstream.json') }}-pycparser3.0
+      - name: Prepare the decompilation
+        if: steps.cache.outputs.cache-hit != 'true' && steps.gen.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          python kh/port/tools/prepare.py --out kh/build/port/gen-x64
+          echo ok > kh/build/port/gen-x64/.armeniabot-prepared
+      - name: Keep the prepared decompilation
+        if: steps.cache.outputs.cache-hit != 'true' && steps.gen.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: kh/build/port/gen-x64
+          key: khdays-gen-${{ hashFiles('native/kh-src/upstream.json') }}-pycparser3.0
       - name: Build (Release)
         if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          python -m pip install "pycparser==3.0"
-          python kh\port\build.py --config Release
+        run: python kh\port\build.py --config Release
       - name: Collect
         if: steps.cache.outputs.cache-hit != 'true'
         shell: bash

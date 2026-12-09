@@ -40,5 +40,7 @@ for (const n of names) {
   if (hit) { fs.copyFileSync(hit, path.join(out, n)); console.log('copied', hit); } else console.log('NOT FOUND', n);
 }
 for (const n of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) fs.copyFileSync(path.join(root, n), path.join(out, n));
+// the port's installer's starting settings (its controls preset), for a player with none yet (src/native/kh.js)
+fs.copyFileSync(path.join(root, 'installer', 'default_settings.ini'), path.join(out, 'default_settings.ini'));
 for (const f of fs.readdirSync(rel)) if (/\.pdb$/i.test(f) && /khdays-native/i.test(f)) console.log('pdb', f, fs.statSync(path.join(rel, f)).size);
 console.log(fs.readdirSync(out));

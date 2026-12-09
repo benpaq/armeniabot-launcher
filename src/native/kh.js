@@ -157,8 +157,10 @@ function createKh(opts) {
     const env = {};
     for (const [k, v] of Object.entries(env0 || {})) if (/^KHDAYS_[A-Z0-9_]+$/.test(k)) env[k] = String(v).slice(0, 4096);
     for (const d of ['mods', 'saves']) fs.mkdirSync(path.join(work, d), { recursive: true });
-    const given = extra && typeof extra.settings === 'string' && extra.settings.length < 128 * 1024 ? extra.settings : null;
+    const given = extra && typeof extra.settings === 'string' && extra.settings.length > 0 && extra.settings.length < 128 * 1024 ? extra.settings : null;
     if (given !== null) { try { fs.writeFileSync(settingsFile, given); } catch (err) { gameLog(`[settings] ${err.message}`); } }
+    // (none on the bot or here yet: the port's installer's starting settings, as its own install would have)
+    else if (!fs.existsSync(settingsFile)) { try { fs.copyFileSync(path.join(exeDir(), 'default_settings.ini'), settingsFile); } catch { /* the port's own defaults */ } }
     const s = S = { over: false, proc: null, srv: null, conn: null, early: [], buf: Buffer.alloc(0) };
     return new Promise(resolve => {
       s.srv = net.createServer(sock => {

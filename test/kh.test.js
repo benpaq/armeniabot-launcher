@@ -98,8 +98,11 @@ test('native KH: cartridge in parts, a session through the app\'s line, settings
 test('native KH: stop ends a running game; a missing program says so', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kh-s-'));
   const events = [];
+  fs.writeFileSync(path.join(dataDir, 'default_settings.ini'), 'preset = kh2\n');
   const kh = createKh({ dataDir, exeDir: () => dataDir, send: ev => events.push(ev), command: () => ({ exe: process.execPath, args: ['-e', 'setTimeout(()=>{}, 60000)'] }) });
-  assert.deepStrictEqual(await kh.start({}), { ok: true });
+  assert.deepStrictEqual(await kh.start({}, { settings: '' }), { ok: true });
+  // (no settings on the bot yet: the port's installer's starting ones)
+  assert.strictEqual(fs.readFileSync(path.join(dataDir, 'game', 'saves', 'settings.ini'), 'utf8'), 'preset = kh2\n');
   kh.stop();
   assert.ok(!kh.running());
   assert.strictEqual(events.filter(e => e.t === 'ended').length, 1);

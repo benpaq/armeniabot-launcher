@@ -80,7 +80,8 @@
           "*.exe",
           "*.dll",
           "LICENSE*",
-          "THIRD_PARTY_NOTICES.md"
+          "THIRD_PARTY_NOTICES.md",
+          "default_settings.ini"
         ]
       }
     ]
