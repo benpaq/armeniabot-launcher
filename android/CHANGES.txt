@@ -1,4 +1,2 @@
-New game: Pokémon Boundless. Bring your own ROMs like on the web: the app's file picker now lets you choose .gba files (before, every file was greyed out).
-On a phone the game draws with the screen's real pixels, so the picture is bigger and sharper. Turn the phone sideways and the picture sits above SELECT and START, and SAVES, RULES, LOOK and CHAT move out of the way of the game's own ••• button.
-Your Boundless saves are the same ones as on Discord, the web and the PC app.
-Gold Guy Drop now shows for everyone too: before, phones that had already opened the app kept an older list of ready games.
+New game: Pokémon Infinite Fusion. Touch buttons on the screen (a D-pad, A, B, RUN, ITEMS, L, R and LINK), and a typing box with your phone's keyboard when the game asks for a name.
+Your Infinite Fusion saves are the same ones as on Discord, the web and the PC app.

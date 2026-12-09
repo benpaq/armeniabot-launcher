@@ -1,6 +1,13 @@
 {
   "about": "What each build of the app brought, in plain words. Shown once after an update (changelog.js): every build newer than the one this PC had. Add the next build's entry here with its changes.",
   "builds": {
+    "28": [
+      "Pokémon Infinite Fusion is a native PORT now: the game's own Windows program, not a browser. PLAY opens your save slots in a window of their own, and the game starts beside it.",
+      "The first start downloads the game from its own GitHub page (2.4 GB, once; after that only the files that changed), or copies it from your own Infinite Fusion folder if you have one.",
+      "Your saves are the ones on the bot, so Discord, the web and this app all play the same save. Friends on the same map, the link menu (L) and Poképile work there too.",
+      "F11 switches Infinite Fusion between full screen and a window, and a FULL SCREEN button shows in the top left when you move the mouse.",
+      "SETTINGS: you can play Infinite Fusion as the WEB version if you'd rather."
+    ],
     "23": [
       "New game: Gold Guy Drop, a falling-block game with a leaderboard for everyone on the bot. In this app it's a native PORT: its own window, no browser.",
       "Your Gold Guy Drop save is on the bot, so Discord, the web and this app all play the same one. Your scores go to the same leaderboard from everywhere.",

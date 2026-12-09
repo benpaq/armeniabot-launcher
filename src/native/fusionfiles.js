@@ -124,6 +124,14 @@ async function prepareFusion({ manifest, base, fetch, dir, copyFolder = null, lo
   const { commit, list } = wanted(manifest, base);
   fs.mkdirSync(dir, { recursive: true });
   const state = readState(dir);
+  // the sprites the bot no longer has a newer copy of: back to the game's own (the file goes, so it downloads again)
+  const mOver = manifest.over && typeof manifest.over === 'object' ? manifest.over : {};
+  for (const p of Object.keys(state.over || {})) {
+    if (mOver[p]) continue;
+    const rel = safeGamePath(p);
+    if (rel) { try { fs.unlinkSync(path.join(dir, ...rel.split('/'))); } catch { /* gone already */ } }
+    delete state.over[p];
+  }
   let todo = missing(dir, list, state);
   const total = list.reduce((a, f) => a + f.size, 0);
   const notes = [];
@@ -179,8 +187,6 @@ async function prepareFusion({ manifest, base, fetch, dir, copyFolder = null, lo
     tell(true);
     await Promise.all(Array.from({ length: Math.min(parallel, todo.length) }, worker));
   }
-  // the sprites the bot no longer has a newer copy of: back to the game's own (downloaded again next start)
-  for (const p of Object.keys(over)) if (!(manifest.over || {})[p]) delete over[p];
   writeState(dir, { commit, over, at: Date.now() });
   if (todo.length) tell(true);
   if (failed.length) throw new Error(`${failed.length} game files couldn't be downloaded (${failed[0]}). Start the game again to try again.`);
