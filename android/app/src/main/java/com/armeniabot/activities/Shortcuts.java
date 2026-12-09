@@ -198,9 +198,13 @@ final class Shortcuts {
 
   private static final java.util.regex.Pattern HEX = java.util.regex.Pattern.compile("^#[0-9a-fA-F]{6}$");
 
+  // (before the library has asked for a shortcut: the colours of the games the app starts with, launcher.js ACCENTS)
+  private static final Map<String, String> LOOKS = Map.of(
+      "daily", "#4a0f18|#ffd23f", "battles", "#1b2a5c|#9fc0ff", "drop", "#17140a|#ffd040");
+
   /** The game's colours, if the library gave them: { background, text }. */
   private static int[] look(Context c, String game) {
-    String v = prefs(c).getString("look:" + game, null);
+    String v = prefs(c).getString("look:" + game, LOOKS.get(game));
     if (v == null) return null;
     String[] p = v.split("\\|");
     if (p.length != 2 || !HEX.matcher(p[0]).matches() || !HEX.matcher(p[1]).matches()) return null;

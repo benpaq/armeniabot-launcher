@@ -84,7 +84,7 @@ adb shell input keyevent KEYCODE_BACK
 adb shell input keyevent KEYCODE_HOME
 sleep 2
 # the library's "Add to home screen": Android's own box
-adb shell am start -n $PKG/.MainActivity --es test_pin drop
+adb shell am start -n $PKG/.MainActivity --es test_pin drop --es test_pin_title "'Gold Guy Drop'"
 sleep 5
 shot 07-add-to-home-screen-box
 press "Add to home screen" || true

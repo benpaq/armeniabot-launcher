@@ -138,7 +138,7 @@ public class MainActivity extends Activity {
     if (i.getBooleanExtra("test_reminder_check", false)) { i.removeExtra("test_reminder_check"); Reminder.checkThenShow(this, null); }
     // (a test hook for the emulator screenshots: Android's "Add to home screen?" box for a game)
     String pin = i.getStringExtra("test_pin");
-    if (pin != null) { i.removeExtra("test_pin"); addShortcut(pin, null, null, null, why -> { if (why != null) Toast.makeText(this, why, Toast.LENGTH_LONG).show(); }); }
+    if (pin != null) { i.removeExtra("test_pin"); addShortcut(pin, i.getStringExtra("test_pin_title"), null, null, why -> { if (why != null) Toast.makeText(this, why, Toast.LENGTH_LONG).show(); }); }
     // (and a game's icon picture, "game:base64", as if the bot had cover art for it)
     String art = i.getStringExtra("test_art");
     if (art != null && art.indexOf(':') > 0) {
