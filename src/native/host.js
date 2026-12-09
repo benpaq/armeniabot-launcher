@@ -2,7 +2,7 @@
 // The native ports in the app (2026-12-06): games that run as a Windows program of their own instead of their web
 // page in the app's built-in browser. Only Procedural Crystal so far (crystal.js): its Lua game on LÖVE 11.5, the
 // engine it was made for, with the files it plays coming from the bot every start (so the PC and the web always play
-// the same build); and Custom Emerald (creator.js, app build 18), the same engine's Gen 3 side. The engine (love.exe
+// the same build); and Custom Emerald (creator.js, app build 18), the same engine's Gen 3 side; Gold Guy Drop (drop.js, app build 23). The engine (love.exe
 // and its DLLs, from love2d.org: scripts/fetch-love.js) and the native layer (native/common, shared, plus
 // native/<game>) ship inside the app; nothing of the game itself does, and never a ROM.
 //
@@ -13,6 +13,7 @@ const path = require('path');
 const { createCrystal } = require('./crystal');
 const { createCreator } = require('./creator');
 const { createBoundless } = require('./boundless');
+const { createDrop } = require('./drop');
 
 // where the engine and the native layers are: inside the installed app (resources\native), or the repo's own
 // native\ folder when the app runs from its source (npm start; ARMENIABOT_LOVE for a LÖVE somewhere else)
@@ -55,7 +56,9 @@ function encodeFrame(nativeImage, rgba, width, height) {
   return 'data:image/jpeg;base64,' + img.toJPEG(80).toString('base64');
 }
 
-const PORTS = ['crystal', 'creator', 'boundless'];
+const PORTS = ['crystal', 'creator', 'boundless', 'drop'];
+// ports that are plain LÖVE games already and need no native layer of the app's (native/<id>)
+const NO_LAYER = new Set(['drop']);
 const ROM_FILTER = {
   crystal: { title: 'Pick your Pokémon Crystal ROM', filters: [{ name: 'Pokémon Crystal (.gbc, or a .zip with it)', extensions: ['gbc', 'gb', 'zip'] }] },
   creator: { title: 'Pick your Pokémon Emerald ROM', filters: [{ name: 'Pokémon Emerald (.gba, or a .zip with it)', extensions: ['gba', 'zip'] }] },
@@ -63,8 +66,8 @@ const ROM_FILTER = {
 };
 
 function createNative({ app, net, nativeImage, dialog, shell, roms, server, userAgent, getWindow, send, BrowserWindow, ipcMain, log = console }) {
-  const has = id => PORTS.includes(id) && fs.existsSync(loveExe(app)) && fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
-    && fs.existsSync(path.join(nativeRoot(app), 'common', 'native', 'init.lua'));
+  const has = id => PORTS.includes(id) && fs.existsSync(loveExe(app)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
+    && fs.existsSync(path.join(nativeRoot(app), 'common', 'native', 'init.lua'))));
   const shims = id => [path.join(nativeRoot(app), 'common'), path.join(nativeRoot(app), id)];
   const dataRoot = path.join(app.getPath('userData'), 'native');
   // what happened, for the library page; the library's window comes forward when the game hands back to it
@@ -126,6 +129,15 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       roms: { folder: roms.folder },
       openPage: (url, o) => boundlessPage(url, o),
       emit, log
+    }),
+    // Gold Guy Drop (app build 23): Techmino, a LÖVE game made for desktops, so no native layer; the leaderboard and
+    // the cloud save on the bot through parts/ggd.lua's line to the app (drop.js)
+    drop: createDrop({
+      server, fetch: (url, o) => net.fetch(url, o),
+      dataDir: path.join(dataRoot, 'drop'),
+      runtime: () => ({ exe: loveExe(app), args: [] }),
+      saveRoot: () => path.join(app.getPath('appData'), process.platform === 'win32' || process.platform === 'darwin' ? 'LOVE' : 'love'),
+      emit, log
     })
   };
 
@@ -184,4 +196,4 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
   };
 }
 
-module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, nativeRoot, PORTS };
+module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, nativeRoot, PORTS, NO_LAYER };

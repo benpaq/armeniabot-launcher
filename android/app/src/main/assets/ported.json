@@ -1,7 +1,14 @@
 {
   "about": "The games ready in the Android app, built in. The app also reads android.json on the releases repo's main branch (the live list), so a game can be turned on without a new build.",
   "games": {
-    "daily": { "title": "ArmeniamonDaily" },
-    "battles": { "title": "PVP Battles" }
+    "daily": {
+      "title": "ArmeniamonDaily"
+    },
+    "battles": {
+      "title": "PVP Battles"
+    },
+    "drop": {
+      "title": "Gold Guy Drop"
+    }
   }
 }
