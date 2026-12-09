@@ -269,7 +269,7 @@ index 25c5c2c..04a71b7 100644
  #endif
                  }
 diff --git a/src/port/Engine.cpp b/src/port/Engine.cpp
-index 652568f..759445e 100644
+index 652568f..c75ff72 100644
 --- a/src/port/Engine.cpp
 +++ b/src/port/Engine.cpp
 @@ -1,4 +1,8 @@
@@ -281,7 +281,20 @@ index 652568f..759445e 100644
  
  #include "ship/utils/StringHelper.h"
  #include "GameExtractor.h"
-@@ -311,6 +315,11 @@ void GameEngine::ShowMessage(const char* title, const char* message, SDL_Message
+@@ -80,7 +84,12 @@ bool CreateDirectoryRecursive(std::string const& dirName, std::error_code& err)
+ 
+ GameEngine::GameEngine() {
+     // Initialize context properties early to recognize paths properly for non-portable builds
++#ifndef __EMSCRIPTEN__
++    // (the armeniabot PC app: the window is the game's, by the game's name)
++    this->context = Ship::Context::CreateUninitializedInstance(gMk64Bridge ? "Mario Kart 64" : "Spaghetti Kart", "spaghettify", "spaghettify.cfg.json");
++#else
+     this->context = Ship::Context::CreateUninitializedInstance("Spaghetti Kart", "spaghettify", "spaghettify.cfg.json");
++#endif
+ 
+ #ifdef __SWITCH__
+     Ship::Switch::Init(Ship::PreInitPhase);
+@@ -311,6 +320,11 @@ void GameEngine::ShowMessage(const char* title, const char* message, SDL_Message
  #ifdef __EMSCRIPTEN__
      SPDLOG_INFO("{}: {}", title, message); // the page shows its own messages (no alert() boxes)
      return;
@@ -293,7 +306,7 @@ index 652568f..759445e 100644
  #endif
  #if defined(__SWITCH__)
      SPDLOG_ERROR(message);
-@@ -322,6 +331,12 @@ void GameEngine::ShowMessage(const char* title, const char* message, SDL_Message
+@@ -322,6 +336,12 @@ void GameEngine::ShowMessage(const char* title, const char* message, SDL_Message
  
  int GameEngine::ShowYesNoBox(const char* title, const char* box) {
      int ret;
@@ -306,7 +319,7 @@ index 652568f..759445e 100644
  #ifdef _WIN32
      ret = MessageBoxA(nullptr, box, title, MB_YESNO | MB_ICONQUESTION);
  #elif defined(__SWITCH__) || defined(__EMSCRIPTEN__)
-@@ -376,6 +391,9 @@ void GameEngine::StartFrame() const {
+@@ -376,6 +396,9 @@ void GameEngine::StartFrame() const {
      const int32_t dwScancode = this->context->GetWindow()->GetLastScancode();
      this->context->GetWindow()->SetLastScancode(-1);
  
@@ -316,7 +329,7 @@ index 652568f..759445e 100644
      switch (dwScancode) {
          case KbScancode::LUS_KB_TAB: {
              // Toggle HD Assets
-@@ -428,11 +446,18 @@ void GameEngine::RunCommands(Gfx* pool, const std::vector<std::unordered_map<Mtx
+@@ -428,11 +451,18 @@ void GameEngine::RunCommands(Gfx* pool, const std::vector<std::unordered_map<Mtx
   * At the end of the game loop, these commands are sent into lus and interpreted
   * or translated into modern graphics commands
   */
@@ -337,7 +350,7 @@ index 652568f..759445e 100644
      if (mk64_web_no_draw()) { // catching up with an online race: run the game without drawing it
          auto w = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetInstance()->GetWindow());
          if (w != nullptr) w->HandleEvents();
-@@ -506,7 +531,7 @@ static void AudioFrameBody() {
+@@ -506,7 +536,7 @@ static void AudioFrameBody() {
              mix_buffer[i] = nas_buffer[i] + ((int16_t)(hmas_buffer[i] * 32767.0f) * master_vol);
          }
  
@@ -346,7 +359,7 @@ index 652568f..759445e 100644
          if (mk64_web_no_draw()) return;   // (a frame run again after a rollback, or catching up: its sound went out already)
  #endif
          AudioPlayerPlayFrame((u8*) mix_buffer, 2 * num_audio_samples * 4);
-@@ -537,6 +562,8 @@ void GameEngine::HandleAudioThread() {
+@@ -537,6 +567,8 @@ void GameEngine::HandleAudioThread() {
  void GameEngine::StartAudioFrame() {
  #ifdef __EMSCRIPTEN__
      return; // browser: no audio thread, the frame's sound is made in EndAudioFrame
@@ -355,7 +368,7 @@ index 652568f..759445e 100644
  #endif
      {
          std::unique_lock<std::mutex> Lock(audio.mutex);
-@@ -550,6 +577,12 @@ void GameEngine::EndAudioFrame() {
+@@ -550,6 +582,12 @@ void GameEngine::EndAudioFrame() {
  #ifdef __EMSCRIPTEN__
      if (audio.running) AudioFrameBody();
      return;
