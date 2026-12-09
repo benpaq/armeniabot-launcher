@@ -1,5 +1,5 @@
 {
-  "about": "The games ready in the Android app, built in. The app also reads android.json on the releases repo's main branch (the live list) and adds its games to these, so a game can be turned on without a new build.",
+  "about": "The games ready in the Android app, built in. The app also reads android.json on the releases repo's main branch (the live list): it adds games to these, or turns one off with \"off\": true, without a new build.",
   "games": {
     "daily": {
       "title": "ArmeniamonDaily"
@@ -12,6 +12,9 @@
     },
     "boundless": {
       "title": "Pokémon Boundless"
+    },
+    "rogue": {
+      "title": "PokéRogue"
     }
   }
 }
