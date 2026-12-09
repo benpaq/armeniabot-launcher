@@ -257,7 +257,39 @@ function O.input(handlers)
     if rom.state ~= "" then return end
     if ti then return ti(t, ...) end
   end
-  handlers.mousepressed = function(x, y, b, ...)
+  -- phones: the overlay's buttons answer the finger itself (touchpressed), so a tap works whether or not the
+  -- engine also turns it into a mouse click; those made-up clicks are then left to the game as before
+  local tp, tr, tm = handlers.touchpressed, handlers.touchreleased, handlers.touchmoved
+  local fingers = {}
+  handlers.touchpressed = function(id, x, y, ...)
+    if android() then
+      for i = #hits, 1, -1 do
+        local h = hits[i]
+        if x >= h.x and x < h.x + h.w and y >= h.y and y < h.y + h.h then
+          print("[native] tap on an overlay button")
+          fingers[id] = true
+          h.fn()
+          return
+        end
+      end
+      if rom.state ~= "" then return end
+    end
+    if tp then return tp(id, x, y, ...) end
+  end
+  handlers.touchmoved = function(id, ...)
+    if fingers[id] then return end
+    if tm then return tm(id, ...) end
+  end
+  handlers.touchreleased = function(id, ...)
+    if fingers[id] then fingers[id] = nil return end
+    if tr then return tr(id, ...) end
+  end
+  handlers.mousepressed = function(x, y, b, istouch, ...)
+    if istouch and android() then
+      if rom.state ~= "" then return end
+      if mp then return mp(x, y, b, istouch, ...) end
+      return
+    end
     for i = #hits, 1, -1 do
       local h = hits[i]
       if x >= h.x and x < h.x + h.w and y >= h.y and y < h.y + h.h then
@@ -267,7 +299,7 @@ function O.input(handlers)
       end
     end
     if rom.state ~= "" then return end
-    if mp then return mp(x, y, b, ...) end
+    if mp then return mp(x, y, b, istouch, ...) end
   end
   local mm = handlers.mousemoved
   handlers.mousemoved = function(x, y, ...)

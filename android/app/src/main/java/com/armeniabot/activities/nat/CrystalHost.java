@@ -448,6 +448,7 @@ public final class CrystalHost {
     }
     void link(String url) {
       if (!url.startsWith("pcgweb:") && !url.startsWith("native:")) return;
+      if (url.startsWith("native:") || url.startsWith("pcgweb:pick")) env.log("[crystal] game asks: " + url);
       Map<String, String> qs = query(url);
       if (url.startsWith("pcgweb:cry")) fetchCry(qs.get("kind"), qs.get("key"), qs.get("to"));
       else if (url.startsWith("pcgweb:quit")) cloudPush();                     // the game ends or starts again: save up first

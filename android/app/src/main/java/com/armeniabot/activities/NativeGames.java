@@ -62,7 +62,11 @@ final class NativeGames {
     List<GameFiles.Layer> layers = Arrays.asList(assetLayer("native/common"), assetLayer("native/crystal"));
     crystal = new CrystalHost(MainActivity.SERVER, http, new File(c.getFilesDir(), "native/crystal"), layers, true, new CrystalHost.Env() {
       @Override public void emit(JSONObject ev) { ui.post(() -> onEvent(ev)); }
-      @Override public void startGame(File dir, int port, String key, String identity) { ui.post(() -> start(dir, port, key, identity, "crystal")); }
+      @Override public void startGame(File dir, int port, String key, String identity) {
+        // LÖVE makes only the last folder of <storage>/save/<identity>: the save folders must be there first
+        for (File root : saveRoots()) if (root != null) new File(root, identity).mkdirs();
+        ui.post(() -> start(dir, port, key, identity, "crystal"));
+      }
       @Override public void pick(String kind, Consumer<CrystalHost.Picked> done) { ui.post(() -> PickActivity.start(app, done)); }
       @Override public byte[] toRgba24(byte[] picture) { return rgba24(picture); }
       // (the game's own conf keeps saves on the phone's app storage outside: t.externalstorage on Android; inside too, to be safe)
