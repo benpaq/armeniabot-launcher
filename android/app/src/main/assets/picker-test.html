@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- only for the emulator run (android/ci/shots.sh, MainActivity's test_picker): the games' ROM input, to see that
+     Android's file picker lets a .gba file be chosen and the page gets it -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<body style="background:#101826;color:#e8edf3;font:18px system-ui;padding:24px">
+<p>ROM picker test</p>
+<label style="display:inline-block;padding:16px 24px;border:2px solid #ffd86a;border-radius:12px">Choose ROM
+  <input id="f" type="file" accept=".gba" hidden></label>
+<p id="out">nothing picked</p>
+<script>
+document.getElementById('f').addEventListener('change', function (e) {
+  var f = e.target.files[0];
+  if (!f) { document.getElementById('out').textContent = 'nothing picked'; return; }
+  f.arrayBuffer().then(function (b) {
+    var t = 'picked ' + f.name + ', ' + b.byteLength + ' bytes';
+    document.getElementById('out').textContent = t; console.log('PICKER TEST: ' + t);
+  });
+});
+</script>
