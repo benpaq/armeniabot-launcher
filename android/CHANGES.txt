@@ -1,8 +1,4 @@
-New game: Pokémon Boundless. Bring your own ROMs like on the web: the app's file picker now lets you choose .gba files (before, every file was greyed out).
-On a phone the game draws with the screen's real pixels, so the picture is bigger and sharper. Turn the phone sideways and the picture sits above SELECT and START, and SAVES, RULES, LOOK and CHAT move out of the way of the game's own ••• button.
-Your Boundless saves are the same ones as on Discord, the web and the PC app.
-New game: PokéRogue. Its touch screen sits under the game, the game fills the whole screen while you play, and the screen stays on.
-Your phone's Back button is the game's B. The game's "‹ Library" button takes you back to the library.
-PokéRogue's pictures and sounds are kept on your phone once the game has used them, so later starts are faster and use less data.
-Your PokéRogue saves are the same ones as on Discord, the web and the PC app.
-Fixed: games made ready in a new build of the app (like Gold Guy Drop) showed "Not available yet" on phones that had already opened the app, until the online list had them too.
+New game: Pokémon Platinum. It has on-screen buttons: hold your phone sideways and the D-pad and L are on the left, A B X Y and R on the right; hold it upright and the buttons sit under the game, like a DS. TOUCH SCREEN and POKéTCH buttons open the DS touch screen and the watch.
+Tap the game's own menus too: the battle menus, the naming screen's letters and YES / NO work with a finger.
+Bring your own Pokémon Platinum (USA) file once (it stays on your phone). Your Platinum saves are the same ones as on Discord, the web and the PC app.
+Your phone's Back button is the game's B, and on the saves screen it takes you back to the library. A controller works too, and the on-screen buttons step aside when one connects (the game menu ☰ shows or hides them).
