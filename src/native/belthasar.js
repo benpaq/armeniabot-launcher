@@ -1,5 +1,5 @@
 'use strict';
-// Chrono Trigger (Belthasar) as a native Windows game (app build 26, 2026-12-09).
+// Chrono Trigger (Belthasar) as a native Windows game (app build 27, 2026-12-09).
 //
 // The game is the Belthasar Project's C engine, built as a Windows program (Belthasar.exe + SDL2.dll) with the same
 // party code as the browser build (the bot's games/belthasar/belthasar/native/: data-free like belthasar.wasm, no byte
