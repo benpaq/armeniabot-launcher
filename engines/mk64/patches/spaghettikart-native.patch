@@ -1,19 +1,29 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 4b47732..1bbad52 100644
+index 4b47732..f311974 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -56,6 +56,10 @@ set(PROJECT_BUILD_NAME "Bolognese ${PROJECT_PATCH_WORD}" CACHE STRING "" FORCE)
+@@ -55,7 +55,10 @@ list(GET NATO_PHONETIC_ALPHABET ${PATCH_INDEX} PROJECT_PATCH_WORD)
+ set(PROJECT_BUILD_NAME "Bolognese ${PROJECT_PATCH_WORD}" CACHE STRING "" FORCE)
  set(PROJECT_TEAM "github.com/harbourmasters" CACHE STRING "" FORCE)
  
- project(Spaghettify VERSION ${PROJECT_VERSION_PATCH} LANGUAGES C CXX ASM)
-+# armeniabot (2026-12-09): exact floating point (no -ffast-math, /fp:fast or fused multiply-adds) in both the browser
-+# build and the native one, so a race between a browser and a Windows PC computes the same floats on both
+-project(Spaghettify VERSION ${PROJECT_VERSION_PATCH} LANGUAGES C CXX ASM)
++# armeniabot: a full version (Resource.rc needs MAJOR, MINOR and PATCH; a clone without tags gave "0" alone)
++project(Spaghettify VERSION 1.0.${PROJECT_VERSION_PATCH} LANGUAGES C CXX ASM)
 +# armeniabot: the online hooks (main.c and others), answered by the page (mk64_web.cpp) or the PC app (mk64_native.cpp)
 +add_compile_definitions(MK64_NET=1)
  
  message("Spaghetti Kart version: ${PROJECT_VERSION} ${PROJECT_PATCH_WORD}")
  
-@@ -139,7 +143,7 @@ if ("${CMAKE_CXX_COMPILER_ID}" MATCHES "GNU|Clang|AppleClang")
+@@ -129,6 +132,8 @@ endif()
+ ################################################################################
+ # Compiler specific configuration types
+ ################################################################################
++# armeniabot (2026-12-09): exact floating point (no -ffast-math, /fp:fast or fused multiply-adds) in the browser build and
++# the native one, so a race between a browser and a Windows PC computes the same floats on both
+ if ("${CMAKE_CXX_COMPILER_ID}" MATCHES "GNU|Clang|AppleClang")
+   set(COMMON_FLAGS "-Wall -Wextra -Wno-error \
+             -Wno-return-type \
+@@ -139,7 +144,7 @@ if ("${CMAKE_CXX_COMPILER_ID}" MATCHES "GNU|Clang|AppleClang")
              -Wno-parentheses \
              -Wno-narrowing \
              -Wno-missing-braces \
@@ -22,16 +32,16 @@ index 4b47732..1bbad52 100644
              -flto=auto \
              -pipe"
      )
-@@ -147,7 +151,7 @@ if ("${CMAKE_CXX_COMPILER_ID}" MATCHES "GNU|Clang|AppleClang")
+@@ -147,7 +152,7 @@ if ("${CMAKE_CXX_COMPILER_ID}" MATCHES "GNU|Clang|AppleClang")
    set(COMMON_C_FLAGS "${COMMON_FLAGS} -Wno-int-conversion -Werror-implicit-function-declaration -Wno-incompatible-pointer-types")
    set(COMMON_CXX_FLAGS "${COMMON_FLAGS} -Wno-c++11-narrowing -Wno-deprecated-enum-enum-conversion -fpermissive -fomit-frame-pointer")
  elseif (MSVC)
 -  set(COMMON_FLAGS "/fp:fast")
-+  set(COMMON_FLAGS "/fp:precise /fp:contract-")
++  set(COMMON_FLAGS "/fp:precise") # (VS 2022: no contractions with /fp:precise)
    set(COMMON_C_FLAGS "${COMMON_FLAGS}")
    set(COMMON_CXX_FLAGS "${COMMON_FLAGS}")
  else()
-@@ -298,6 +302,9 @@ list(APPEND ALL_FILES ${ALL_FILES_ROOT})
+@@ -298,6 +303,9 @@ list(APPEND ALL_FILES ${ALL_FILES_ROOT})
  # Exclude specific files from the ALL_FILES list
  list(FILTER ALL_FILES EXCLUDE REGEX ".*.inc.c")
  list(FILTER ALL_FILES EXCLUDE REGEX "./src/debug/crash_screen_enhancement.c")
@@ -41,7 +51,7 @@ index 4b47732..1bbad52 100644
  
  if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
    set(IOS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/libultraship/ios)
-@@ -556,6 +563,21 @@ option(BUILD_FZERO "Build with F-Zero X support" OFF)
+@@ -556,6 +564,21 @@ option(BUILD_FZERO "Build with F-Zero X support" OFF)
  
  add_subdirectory(torch)
  target_link_libraries(${PROJECT_NAME} PRIVATE torch "${ADDITIONAL_LIBRARY_DEPENDENCIES}")
@@ -6386,10 +6396,10 @@ index 0000000..56bc27f
 +#endif
 diff --git a/src/port/mk64_native.cpp b/src/port/mk64_native.cpp
 new file mode 100644
-index 0000000..2a57059
+index 0000000..e3aa4b5
 --- /dev/null
 +++ b/src/port/mk64_native.cpp
-@@ -0,0 +1,249 @@
+@@ -0,0 +1,255 @@
 +// Native build (the armeniabot PC app's Mario Kart 64 port, 2026-12-09): the same online hooks as the browser build
 +// (mk64_web.cpp), answered over a local line to the app instead of the page's JavaScript.
 +//
@@ -6518,6 +6528,12 @@ index 0000000..2a57059
 +extern "C" void mk64_native_init(void) {
 +    const char* b = getenv("MK64_BRIDGE");
 +    if (!b || !*b) return;
++    // the app reads the game's output through a pipe: each line goes at once (the log, and what the page shows)
++#ifdef _WIN32
++    setvbuf(stdout, nullptr, _IONBF, 0);
++#else
++    setvbuf(stdout, nullptr, _IOLBF, 0);
++#endif
 +    const char* colon = strchr(b, ':');
 +    int port = atoi(b);
 +    std::string key = colon ? colon + 1 : "";

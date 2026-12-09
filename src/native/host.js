@@ -220,7 +220,7 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     }
     // (only Mario Kart 64's page window is heard on these)
     const fromMk64 = e => games.mk64.owns(e.sender);
-    for (const ch of ['fs', 'rom']) {
+    for (const ch of ['info', 'fs', 'rom']) {
       ipcMain.on(`mk64:${ch}`, (e, ...a) => { e.returnValue = fromMk64(e) ? games.mk64.ipc(ch, ...a) : (ch === 'fs' ? { error: 'EACCES' } : null); });
     }
     for (const ch of ['start', 'answer', 'face', 'page-gone', 'close']) {

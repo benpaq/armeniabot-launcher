@@ -1,6 +1,12 @@
 {
   "about": "What each build of the app brought, in plain words. Shown once after an update (changelog.js): every build newer than the one this PC had. Add the next build's entry here with its changes.",
   "builds": {
+    "31": [
+      "Mario Kart 64 is a native PORT now: PLAY opens the race room in a window of its own, and the race itself runs as SpaghettiKart built for Windows, not in a browser.",
+      "PC racers and Discord or web racers race together in the same room, as before. The first time, the app downloads the PC version from the bot.",
+      "The first time, Mario Kart 64 finds your ROM in the ROMs folder by itself (a .z64, .n64 or .v64, or a .zip with it inside), or you pick the file. Your solo save is on the bot, as on the web.",
+      "Accelerate is Shift and brake is Ctrl on the keyboard, or use a controller. Alt+Enter switches between full screen and a window. Settings has \"Mario Kart 64: play the WEB version\" to go back to the old way."
+    ],
     "26": [
       "Club Penguin is a native PORT now: PLAY opens it on Ruffle's own Windows program (the Flash player), in a window of its own, with no browser.",
       "It's the same island and the same penguin as in Discord and on the web, and you see everyone there wherever they play from. Your coins, clothes, igloo and puffles are kept on the bot, as always.",
