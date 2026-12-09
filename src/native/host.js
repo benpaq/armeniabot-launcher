@@ -41,7 +41,10 @@ function ruffleExe(app) {
 // shipped inside the app (ARMENIABOT_NOOK for one somewhere else, e.g. a Linux build while working on the app)
 function nookExe(app) {
   if (process.env.ARMENIABOT_NOOK) return process.env.ARMENIABOT_NOOK;
-  return path.join(nativeRoot(app), 'nook', process.platform === 'win32' ? 'Nookery.exe' : 'Nookery');
+  const dir = path.join(nativeRoot(app), 'nook');
+  // (the build says what its program is called: nook-native.json, collect.js)
+  try { const exe = JSON.parse(fs.readFileSync(path.join(dir, 'nook-native.json'), 'utf8')).exe; if (/^[\w.-]+$/.test(exe)) return path.join(dir, exe); } catch { /* not there */ }
+  return path.join(dir, process.platform === 'win32' ? 'Nookery.exe' : 'Nookery');
 }
 
 // a picture (any format Chromium reads) as 32 x 32 RGBA (the tags over Animal Crossing players' heads)
