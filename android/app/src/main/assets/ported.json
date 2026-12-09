@@ -16,6 +16,9 @@
     "rogue": {
       "title": "PokéRogue"
     },
+    "plat": {
+      "title": "Pokémon Platinum"
+    },
     "crystal": {
       "title": "Procedural Crystal",
       "native": true

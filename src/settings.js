@@ -10,12 +10,13 @@
 //   belthasarBrowser Chrono Trigger plays as its browser version, not the native port (build 27)
 //   rogueBrowser     PokéRogue plays as its browser version in the library, not in its own window (build 28)
 //   fusionBrowser    Pokémon Infinite Fusion plays as its browser version, not the native port (build 30)
-//   nookBrowser      Animal Crossing plays as its browser version, not the native port (Nookery.exe, build 31)
+//   quest64Browser   Quest 64 plays as its browser version, not the native port (2026-12-09)
+//   nookBrowser      Animal Crossing plays as its browser version, not the native port (Nookery.exe, build 32)
 //   trayOnClose      closing the window keeps the app in the taskbar's tray, like Steam (build 21, tray.js); off: it quits
 const fs = require('fs');
 const path = require('path');
 
-const DEFAULTS = Object.freeze({ showUnported: true, desktopShortcut: true, richPresence: true, crystalBrowser: false, creatorBrowser: false, boundlessBrowser: false, waddleBrowser: false, belthasarBrowser: false, rogueBrowser: false, fusionBrowser: false, nookBrowser: false, trayOnClose: false });
+const DEFAULTS = Object.freeze({ showUnported: true, desktopShortcut: true, richPresence: true, crystalBrowser: false, creatorBrowser: false, boundlessBrowser: false, waddleBrowser: false, belthasarBrowser: false, rogueBrowser: false, fusionBrowser: false, quest64Browser: false, nookBrowser: false, trayOnClose: false });
 
 function clean(o) {
   const out = { ...DEFAULTS };
