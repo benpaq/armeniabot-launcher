@@ -1,3 +1,2 @@
-The Daily reminder now only comes on days you haven't finished the ArmeniamonDaily yet. Before it goes off, the app asks the bot, so playing on your PC or in Discord counts too.
-If you started today's battle but didn't finish it, the reminder says your battle is still going.
-Open the library in the app once after updating, so it can check for you. If the bot can't be reached, the reminder still comes.
+New game: Gold Guy Drop, a falling-block game with a leaderboard for everyone on the bot. Turn your phone sideways to play; it has on-screen buttons.
+Your Gold Guy Drop save and scores are the same ones as on Discord, the web and the PC app.

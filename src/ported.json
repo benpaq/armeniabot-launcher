@@ -89,6 +89,11 @@
       "online": true,
       "title": "Mario Kart Double Dash",
       "rom": true
+    },
+    "drop": {
+      "builtin": true,
+      "online": true,
+      "title": "Gold Guy Drop"
     }
   }
 }
