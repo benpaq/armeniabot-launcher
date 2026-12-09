@@ -73,6 +73,12 @@ adb shell dumpsys activity activities | grep -E "LoveActivity|PickActivity" | he
 adb shell wm size
 SIZE=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1)
 W=${SIZE%x*}; H=${SIZE#*x}
+adb shell input tap $((W * 35 / 100)) $((H * 595 / 1000))
+sleep 5
+shot 07b-crystal-rom-picker
+adb shell input keyevent KEYCODE_BACK
+sleep 4
+shot 07c-back-in-the-game
 adb logcat -d | grep -iE "armeniabot|love|SDL|crystal" | grep -viE "chatty" | tail -120
 adb shell am start -n $PKG/.MainActivity
 sleep 5

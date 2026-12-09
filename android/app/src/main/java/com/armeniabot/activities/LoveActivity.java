@@ -53,9 +53,10 @@ public class LoveActivity extends GameActivity {
       finish();
       return;
     }
+    String game = String.valueOf(i.getData());
     super.onCreate(saved);
     bound = bindService(new Intent(this, NativeService.class), keep, BIND_AUTO_CREATE | BIND_IMPORTANT);
-    Log.i(TAG, "game started: " + i.getData());
+    Log.i(TAG, "game started: " + game);
   }
 
   /** The game's files are the app's own (no storage permission to ask for). */
