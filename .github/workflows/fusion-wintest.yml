@@ -41,59 +41,13 @@ jobs:
           FUSION_WORK: ${{ runner.temp }}\fusion
           GALLIUM_DRIVER: llvmpipe
           MESA_GL_VERSION_OVERRIDE: '3.3'
+          ALSOFT_DRIVERS: 'null'   # (the machine has no sound device: the game's sound goes nowhere)
         run: |
           # (Mesa's opengl32.dll beside Game.exe: Windows takes the one in the program's folder first)
           $game = "$env:FUSION_WORK\native\fusion\game"
           New-Item -ItemType Directory -Force $game | Out-Null
           Copy-Item mesa\x64\opengl32.dll, mesa\x64\libgallium_wgl.dll $game
           node test/fusion-win/run.js
-      - name: The game's own top-level files (its GitHub), and its own mkxp.json
-        if: always()
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $t = Invoke-RestMethod -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } https://api.github.com/repos/infinitefusion/infinitefusion-e18/git/trees/5be8b2a12f7ee429a2f84d13e2fec912ab2da400
-          $t.tree | ForEach-Object { "{0} {1} {2}" -f $_.type, $_.size, $_.path }
-          $game = "${{ runner.temp }}\fusion\native\fusion\game"
-          foreach ($n in @('mkxp.json')) {
-            try { Invoke-WebRequest "https://raw.githubusercontent.com/infinitefusion/infinitefusion-e18/5be8b2a12f7ee429a2f84d13e2fec912ab2da400/$n" -OutFile "$game\$n.orig"; Write-Host "==== $n"; Get-Content "$game\$n.orig" } catch { Write-Host "no $n" }
-          }
-      - name: The game under the debugger (the game's own mkxp.json, then ours)
-        if: always()
-        shell: pwsh
-        env:
-          GALLIUM_DRIVER: llvmpipe
-        run: |
-          $cdb = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
-          $game = "${{ runner.temp }}\fusion\native\fusion\game"
-          Set-Location $game
-          Copy-Item mkxp.json mkxp.json.ours
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          function Shot($name) {
-            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
-            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-            $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
-            $ms = New-Object System.IO.MemoryStream; $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
-            Write-Host "===SHOT=== $name"; Write-Host ([Convert]::ToBase64String($ms.ToArray())); Write-Host '===SHOT=== end'
-          }
-          function Debug($name) {
-            Set-Content "$env:RUNNER_TEMP\cdb.txt" @('sxn av', 'sxd -c2 ".lastevent; r; kn 60; lm; q" av', 'sxd -c2 ".lastevent; r; kn 60; q" c0000409', 'g')
-            $p = Start-Process -FilePath $cdb.FullName -ArgumentList @('-G', '-o', '-logo', "$env:RUNNER_TEMP\$name.txt", '-cf', "$env:RUNNER_TEMP\cdb.txt", '.\Game.exe') -PassThru -NoNewWindow
-            Wait-Process -Id $p.Id -Timeout 45 -ErrorAction SilentlyContinue
-            if (-not $p.HasExited) { Write-Host "$name still running after 45 s"; Shot $name; Stop-Process -Id $p.Id -Force; Get-Process Game -ErrorAction SilentlyContinue | Stop-Process -Force }
-            Get-Content "$env:RUNNER_TEMP\$name.txt" -ErrorAction SilentlyContinue | Select-String -Pattern 'NatVis|Debugger Extensions|Repository' -NotMatch | Select-Object -Last 160
-          }
-          if (Test-Path mkxp.json.orig) { Copy-Item mkxp.json.orig mkxp.json -Force; Write-Host '==== the game with its own mkxp.json'; Debug 'orig' }
-          Write-Host '==== ours, sound off (ALSOFT_DRIVERS=null)'
-          Copy-Item mkxp.json.ours mkxp.json -Force
-          $env:ALSOFT_DRIVERS = 'null'
-          Debug 'nosound'
-          Remove-Item Env:ALSOFT_DRIVERS
-          Write-Host '==== ours, no Mesa (Windows'' own OpenGL)'
-          Rename-Item opengl32.dll opengl32.dll.off -ErrorAction SilentlyContinue
-          Debug 'nomesa'
-          Rename-Item opengl32.dll.off opengl32.dll -ErrorAction SilentlyContinue
       - name: Why the game stopped (Windows' own error report)
         if: always()
         shell: pwsh
