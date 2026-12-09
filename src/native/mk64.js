@@ -3,10 +3,11 @@
 // and Double Dash").
 //
 // The game is SpaghettiKart (the HarbourMasters PC port of the MK64 decompilation) with the same online patch as the
-// browser build the bot serves (mk64.wasm), built for Windows from native/mk64-src (.github/workflows/mk64-engine.yml).
+// browser build the bot serves (mk64.wasm), built for Windows from engines/mk64 (.github/workflows/mk64-engine.yml).
 // Both builds use exact floating point and musl's math library, so a Windows PC and a browser compute the same race.
-// The bot serves the Windows build beside its browser one (games/mk64/mk64/native: manifest.json, Spaghettify.exe), so
-// they always come together; the app downloads it into %APPDATA%\armeniabot Activities\native\mk64\engine\<version>.
+// The app carries the Windows build (build.yml puts it in resources/native/mk64: manifest.json, Spaghettify.exe). An
+// app without it (a test build) downloads one from the bot, if the bot has one (games/mk64/mk64/native), into
+// %APPDATA%\armeniabot Activities\native\mk64\engine\<version>.
 //
 // Everything around the game stays the bot's own Mario Kart 64 page, unchanged in what it does: the race room, the
 // netcode (the page answers the game's questions each frame: how many frames to run now, and the race's pads), the
@@ -99,6 +100,18 @@ function createMk64(opts) {
   async function engine(progress) {
     const own = opts.runtime && opts.runtime();
     if (own && own.exe) return { ...own, build: own.build || process.env.ARMENIABOT_MK64_BUILD || BUILD };
+    // the app's own copy (build.yml puts the mk64-engine.yml build in resources/native/mk64): checked like a download
+    const inApp = opts.bundled && opts.bundled();
+    if (inApp) {
+      let m = null;
+      try { m = JSON.parse(fs.readFileSync(path.join(inApp, 'manifest.json'), 'utf8')); } catch { /* not in this app */ }
+      if (m) {
+        const files = Array.isArray(m.files) ? m.files : [];
+        const exe = files.find(f => f && /\.exe$/i.test(String(f.name)) && ENGINE_FILE.test(String(f.name)));
+        if (!/^mk64-native-\d{1,6}$/.test(String(m.build || '')) || !exe) throw new Error('This app\'s copy of Mario Kart 64 is damaged: reinstall the app.');
+        return { exe: path.join(inApp, exe.name), args: [], build: String(m.build) };
+      }
+    }
     const base = `${opts.server}/mk64/native/`;
     const r = await fetch(`${base}manifest.json?t=${Date.now()}`, { cache: 'no-store' });
     if (!r.ok) throw new Error(r.status === 404 ? 'The bot has no PC version of Mario Kart 64 yet (its MK64 update isn\'t installed).' : `The bot answered ${r.status} for the PC version.`);

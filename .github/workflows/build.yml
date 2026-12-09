@@ -45,8 +45,11 @@ jobs:
   # Animal Crossing's native program (nook-native.yml; kept in GitHub's cache, compiled only when its source changes)
   nook:
     uses: ./.github/workflows/nook-native.yml
+  # Mario Kart 64's Windows program (mk64-engine.yml; kept in GitHub's cache, compiled only when engines/mk64 changes)
+  mk64:
+    uses: ./.github/workflows/mk64-engine.yml
   build:
-    needs: [q64core, nook]
+    needs: [q64core, nook, mk64]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -72,6 +75,11 @@ jobs:
         with:
           name: nook-native
           path: native/nook
+      - name: Get Mario Kart 64's Windows program (the mk64 job)
+        uses: actions/download-artifact@v4
+        with:
+          name: mk64-engine-windows
+          path: native/mk64
       - name: Test
         env:
           Q64_REQUIRE: '1'

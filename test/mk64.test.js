@@ -127,3 +127,21 @@ test('the engine comes from the bot: checked by sha256, kept per version, damage
   bad = false; build = 'mk64-web-9';                          // (a list that isn't a native build)
   assert.match((await run())[1], /understand/);
 });
+
+test('the app\'s own copy comes first: no download, and the bot is not asked', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mk64-'));
+  const inApp = path.join(dataDir, 'resources-native-mk64');
+  fs.mkdirSync(inApp);
+  fs.writeFileSync(path.join(inApp, 'Spaghettify.exe'), 'a program');
+  fs.writeFileSync(path.join(inApp, 'manifest.json'), JSON.stringify({ version: '2026-12-09.1', build: 'mk64-native-9', files: [{ name: 'Spaghettify.exe', size: 9, sha256: '0'.repeat(64) }] }));
+  const asked = [];
+  let mk = null;
+  const P = fakePage(() => mk);
+  mk = createMk64({ server: 'http://bot.test', fetch: async url => { asked.push(url); throw new Error('no fetch here'); }, dataDir, bundled: () => inApp,
+    roms: { folder: dataDir }, openPage: P.open, emit: () => {}, log: quiet });
+  mk.launch({ ticket: '' });
+  await until(() => P.said.some(a => a[0] === 'ready' || a[0] === 'fail'));
+  mk.stop();
+  assert.deepStrictEqual(P.said.find(a => a[0] === 'ready' || a[0] === 'fail'), ['ready', 'mk64-native-9']);
+  assert.deepStrictEqual(asked, []);
+});

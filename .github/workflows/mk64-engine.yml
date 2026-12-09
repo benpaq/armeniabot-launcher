@@ -1,12 +1,16 @@
 # Mario Kart 64's Windows program (engines/mk64): SpaghettiKart 1.0.0 with the bot's online patch and exact math, built
-# with MSVC the way SpaghettiKart builds itself. The result is an artifact (Spaghettify.exe + manifest.json) that goes
-# into the bot's games/mk64/mk64/native folder; the app downloads it from there (src/native/mk64.js). Nothing is
-# published here.
+# with MSVC the way SpaghettiKart builds itself. The result is this run's artifact "mk64-engine-windows"
+# (Spaghettify.exe + manifest.json); build.yml runs this workflow too (workflow_call) and puts it in the app
+# (resources/native/mk64, src/native/mk64.js). It is kept in GitHub's cache by the hash of engines/mk64, so it is only
+# compiled again when that changes (a build takes about 40 minutes). Nothing is published here.
 name: MK64 engine
 on:
+  # (branches: main builds it through build.yml)
   push:
+    branches-ignore: [main]
     paths: ['engines/mk64/**', '.github/workflows/mk64-engine.yml']
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -17,7 +21,14 @@ jobs:
       - name: Keep line endings as they are (the patches need them)
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
+      - name: Built before?
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: out
+          key: mk64-engine-${{ hashFiles('engines/mk64/**') }}
       - name: Get SpaghettiKart 1.0.0 and its submodules at the pinned commits
+        if: steps.cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -e
@@ -35,6 +46,7 @@ jobs:
             patch -p1 --no-backup-if-mismatch < "../engines/mk64/patches/$p.patch"
           done
       - name: Build (MSVC, Release)
+        if: steps.cache.outputs.cache-hit != 'true'
         shell: bash
         env:
           CL: -MP   # (each project's files compile in parallel too; -MP, not /MP: Git Bash would take /MP for a path)
@@ -43,6 +55,7 @@ jobs:
           cmake -S . -B build/x64 -G "Visual Studio 17 2022" -T v143 -A x64 -DCMAKE_BUILD_TYPE=Release
           cmake --build build/x64 --config Release --parallel 4
       - name: Collect the program
+        if: steps.cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -e

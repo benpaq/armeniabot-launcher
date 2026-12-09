@@ -266,6 +266,7 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       dataDir: path.join(dataRoot, 'mk64'),
       // (ARMENIABOT_MK64_ENGINE: a build somewhere else, e.g. a Linux one while working on the app)
       runtime: () => (process.env.ARMENIABOT_MK64_ENGINE ? { exe: process.env.ARMENIABOT_MK64_ENGINE, args: [] } : null),
+      bundled: () => path.join(nativeRoot(app), 'mk64'),
       roms: { folder: roms.folder },
       openPage: (url, o) => pageWindow(url, o, { title: 'Mario Kart 64', icon: path.join(__dirname, 'mk64-icon.png'), preload: 'mk64-preload.js', bg: '#16308a', width: 1100, height: 760 }),
       emit, log
