@@ -16,7 +16,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: android
+  # (one group per branch: several branches test their Android changes at once, by hand, and must not cancel each other)
+  group: android-${{ github.ref }}
   cancel-in-progress: true
 env:
   RELEASES_REPO: benpaq/armeniabot-launcher-releases
