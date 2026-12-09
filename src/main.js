@@ -266,7 +266,7 @@ ipcMain.handle('native:game', async (e, op, id, a, b, c) => {
   if (op === 'log') { const f = native.logFile(id); if (f) shell.showItemInFolder(f); return !!f; }
   return null;
 });
-// Kingdom Hearts 358/2 Days's PC version (app build 24, native/kh.js): its page, in the library's frame, starts it
+// Kingdom Hearts 358/2 Days's PC version (app build 33, native/kh.js): its page, in the library's frame, starts it
 // and is its network (the room's datagrams both ways); the cartridge comes from the page once, in parts
 ipcMain.handle('native:kh', (e, op, a, b) => {
   if (!fromLibrary(e) || !native) return null;
@@ -410,9 +410,10 @@ app.whenReady().then(() => {
   packs = createPacks({ dir: app.getPath('userData'), net, bundled: PORTED, catalogUrl: CATALOG_URL, onChange: () => { serve(); sendGames(); },
     // a native port runs instead of the browser version, unless packs.json switches it off ("native": false) or the
     // player picked the browser version in SETTINGS (crystalBrowser)
-    native: (id, g) => native.has(id) && !(g && g.nativeOff) && !settings.get(`${id}Browser`) });
+    native: (id, g) => native.has(id) && !(g && g.nativeOff) && !settings.get(`${id}Browser`),
+    nativeNote: id => native.note(id) });
   roms = createRoms(path.join(app.getPath('documents'), 'armeniabot Activities', ROM_FOLDER_NAME));
-  native = createNative({ app, net, nativeImage, dialog, shell, roms, server: SERVER, userAgent: app.userAgentFallback, BrowserWindow, ipcMain,
+  native = createNative({ app, net, nativeImage, dialog, shell, roms, server: SERVER, userAgent: app.userAgentFallback, BrowserWindow, ipcMain, session,
     getWindow: () => win,
     sendKh: ev => { if (win && !win.isDestroyed()) win.webContents.send('native:kh', ev); },
     send: ev => {

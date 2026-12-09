@@ -1,0 +1,78 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 642b0d4..f157fb6 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -155,7 +155,11 @@ if (ANDROID)
+ endif ()
+ 
+ if (BOREALIS_ENABLE_CRASH)
+-    add_library(borealis_crash STATIC src/crash.cpp)
++    if (EMSCRIPTEN)
++        add_library(borealis_crash STATIC src/crash_web_stub.cpp)
++    else ()
++        add_library(borealis_crash STATIC src/crash.cpp)
++    endif ()
+     add_library(borealis::crash ALIAS borealis_crash)
+     target_link_libraries(borealis_crash PUBLIC borealis_log PRIVATE ${CMAKE_DL_LIBS})
+     if (WIN32)
+@@ -526,6 +530,13 @@ if (BOREALIS_ENABLE_UPDATE)
+     )
+ endif ()
+ 
++if (EMSCRIPTEN AND NOT BOREALIS_ENABLE_UPDATE)
++    # Web: no update checks (the bot serves the build); a stub keeps the API.
++    add_library(borealis_update STATIC src/update/web_stub.cpp src/update/version.cpp)
++    add_library(borealis::update ALIAS borealis_update)
++    target_link_libraries(borealis_update PUBLIC borealis_core borealis_task PRIVATE fmt::fmt borealis_json_dep)
++endif ()
++
+ if (BOREALIS_ENABLE_UI)
+     if (NOT TARGET RmlUi::Core)
+         find_package(RmlUi CONFIG REQUIRED)
+diff --git a/src/crash_web_stub.cpp b/src/crash_web_stub.cpp
+new file mode 100644
+index 0000000..76c61da
+--- /dev/null
++++ b/src/crash_web_stub.cpp
+@@ -0,0 +1,6 @@
++// Browser builds: the page reports crashes itself (Module.nookFatal), so there is nothing to install.
++#include "borealis/crash.hpp"
++
++namespace borealis::crash {
++void install() {}
++}  // namespace borealis::crash
+diff --git a/src/task.cpp b/src/task.cpp
+index 9e79bf6..e035630 100644
+--- a/src/task.cpp
++++ b/src/task.cpp
+@@ -25,6 +25,14 @@ public:
+     ~WorkerPool() { stop(); }
+ 
+     bool submit(WorkItem item) {
++#ifdef __EMSCRIPTEN__
++        // No threads in the browser build: the work runs now, on the caller.
++        if (m_stopping) {
++            return false;
++        }
++        item.function(item.signals.get());
++        return true;
++#endif
+         std::lock_guard lock{m_mutex};
+         if (m_stopping) {
+             return false;
+diff --git a/src/update/web_stub.cpp b/src/update/web_stub.cpp
+new file mode 100644
+index 0000000..6b87f3d
+--- /dev/null
++++ b/src/update/web_stub.cpp
+@@ -0,0 +1,10 @@
++// Web build: the page is always current, so update checks report "up to date".
++#include <borealis/update.hpp>
++
++namespace borealis::update {
++Task<Result> check_latest_github_release(const AppInfo&, const Options&) {
++    Result result{};
++    result.status = Status::UpToDate;
++    return detail::make_ready_task(std::move(result));
++}
++}  // namespace borealis::update

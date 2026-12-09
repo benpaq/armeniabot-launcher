@@ -1,5 +1,5 @@
 'use strict';
-// Kingdom Hearts 358/2 Days as a native Windows game (app build 24, 2026-12-09).
+// Kingdom Hearts 358/2 Days as a native Windows game (app build 33, 2026-12-09).
 //
 // KH's web version is khdays-port (github.com/Yokimitsuro/khdays-port: a native Windows port of the game's
 // decompilation) built for the browser. In the app the same port runs as the Windows program it was made as,

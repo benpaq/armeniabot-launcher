@@ -27,19 +27,34 @@ final class Games {
     return out.toString(StandardCharsets.UTF_8.name());
   }
 
+  /**
+   * The built-in list with the live one on top (2026-12-09: the live list used to replace the built-in one, so a game
+   * a new build made ready stayed "Not available yet" until android.json listed it too). A live entry with
+   * "off": true takes a game out again.
+   */
   private static JSONObject list(Context c) {
+    JSONObject out;
+    try (InputStream in = c.getAssets().open("ported.json")) {
+      out = new JSONObject(read(in)).getJSONObject("games");
+    } catch (Exception e) {
+      out = new JSONObject();
+    }
     String cached = c.getSharedPreferences("games", Context.MODE_PRIVATE).getString("live", null);
     if (cached != null) {
-      try { return new JSONObject(cached).getJSONObject("games"); } catch (Exception ignored) { /* the built-in list */ }
+      try {
+        JSONObject live = new JSONObject(cached).getJSONObject("games");
+        for (Iterator<String> it = live.keys(); it.hasNext(); ) {
+          String id = it.next();
+          JSONObject g = live.optJSONObject(id);
+          if (g == null) continue;
+          if (g.optBoolean("off")) out.remove(id); else out.put(id, g);
+        }
+      } catch (Exception ignored) { /* the built-in list */ }
     }
-    try (InputStream in = c.getAssets().open("ported.json")) {
-      return new JSONObject(read(in)).getJSONObject("games");
-    } catch (Exception e) {
-      return new JSONObject();
-    }
+    return out;
   }
 
-  /** id -> { ported, builtin, installed, online, rom }: what the library's armeniaNative.state(id) gives. */
+  /** id -> { ported, builtin, installed, online, rom, native }: what the library's armeniaNative.state(id) gives. */
   static JSONObject states(Context c) {
     JSONObject out = new JSONObject();
     JSONObject l = list(c);
@@ -51,6 +66,9 @@ final class Games {
         JSONObject s = new JSONObject();
         s.put("ported", true).put("builtin", true).put("installed", true).put("online", true);
         if (g.optBoolean("rom")) s.put("rom", true);
+        // a native port (LÖVE in the app, NativeGames) when the list says so and this build has one; the live list can
+        // turn it off ("native": false) and the game's web page plays instead
+        if (g.optBoolean("native") && NativeGames.hasPort(id)) s.put("native", true);
         out.put(id, s);
       } catch (Exception ignored) { /* skip it */ }
     }

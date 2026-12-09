@@ -46,7 +46,7 @@ function safeRel(name) {
   return parts.join('/');
 }
 
-function createPacks({ dir, net, bundled, catalogUrl, log = console, onChange = () => {}, native = () => false }) {
+function createPacks({ dir, net, bundled, catalogUrl, log = console, onChange = () => {}, native = () => false, nativeNote = () => '' }) {
   const root = path.join(dir, 'games');
   const statePath = path.join(root, 'installed.json');
   fs.mkdirSync(root, { recursive: true });
@@ -79,11 +79,13 @@ function createPacks({ dir, net, bundled, catalogUrl, log = console, onChange = 
   }
 
   const isNative = (id, g) => { try { return !!native(id, g); } catch { return false; } };
+  // (a port's own words for the library's PORT line, when "its own Windows program, not a browser" isn't right: PokéRogue)
+  const withNote = (id, s) => { if (s.native) { let n = ''; try { n = String(nativeNote(id) || ''); } catch { /* none */ } if (n) s.nativeNote = n; } return s; };
   function state(id) {
     const g = catalog[id];
     if (!g) return { ported: false };
-    if (g.builtin) return { ported: true, builtin: true, installed: true, native: isNative(id, g) };
-    if (g.online) return { ported: true, builtin: false, online: true, size: 0, version: 0, rom: g.rom, installed: !!installed[id], installedVersion: 0, update: false, busy: false, progress: 0, error: '', native: isNative(id, g) };
+    if (g.builtin) return withNote(id, { ported: true, builtin: true, installed: true, native: isNative(id, g) });
+    if (g.online) return withNote(id, { ported: true, builtin: false, online: true, size: 0, version: 0, rom: g.rom, installed: !!installed[id], installedVersion: 0, update: false, busy: false, progress: 0, error: '', native: isNative(id, g) });
     const have = installed[id];
     const w = work[id];
     return {
