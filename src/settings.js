@@ -7,12 +7,13 @@
 //   creatorBrowser   Custom Emerald plays as its browser version, not the native port (build 18)
 //   boundlessBrowser Pokémon Boundless plays as its browser version, not the native port (build 19)
 //   waddleBrowser    Club Penguin plays as its browser version, not the native port on Ruffle (build 24)
-//   rogueBrowser     PokéRogue plays as its browser version in the library, not in its own window (build 27)
+//   belthasarBrowser Chrono Trigger plays as its browser version, not the native port (build 27)
+//   rogueBrowser     PokéRogue plays as its browser version in the library, not in its own window (build 28)
 //   trayOnClose      closing the window keeps the app in the taskbar's tray, like Steam (build 21, tray.js); off: it quits
 const fs = require('fs');
 const path = require('path');
 
-const DEFAULTS = Object.freeze({ showUnported: true, desktopShortcut: true, richPresence: true, crystalBrowser: false, creatorBrowser: false, boundlessBrowser: false, waddleBrowser: false, rogueBrowser: false, trayOnClose: false });
+const DEFAULTS = Object.freeze({ showUnported: true, desktopShortcut: true, richPresence: true, crystalBrowser: false, creatorBrowser: false, boundlessBrowser: false, waddleBrowser: false, belthasarBrowser: false, rogueBrowser: false, trayOnClose: false });
 
 function clean(o) {
   const out = { ...DEFAULTS };

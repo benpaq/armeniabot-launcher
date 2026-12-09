@@ -94,6 +94,19 @@ library marks every game **PORT** (gold) or **WEB** (blue) under its cover and i
   page's Ruffle does. Ruffle runs with `--no-gui` (F11 / Alt+Enter / right-click menu for full screen) and its own
   config/save folders under `native\waddle\ruffle\`. Closing its window ends the session. If another program holds the
   socket ports (the real Waddle Forever app), PLAY says so. Switch: `waddleBrowser`. Log: `native\waddle\waddle-native.log`.
+- **Chrono Trigger** (`src/native/belthasar.js`, build 27): the Belthasar C engine (the same data-free source as the
+  web's wasm, built with `-DCT_NETHOST` for Windows with mingw-w64 + SDL2) is a Windows program **the bot serves**
+  (`/ct/native/manifest.json` + `Belthasar.exe` + `SDL2.dll`, each with its sha256; the app keeps them per version in
+  `%APPDATA%\armeniabot Activities\native\belthasar\engine\<version>`). As with Boundless, the lobby, the party,
+  the colours and the saves stay **the bot's own Chrono Trigger page**, in a window of the app
+  (`src/native/belthasar-preload.js`: `window.armeniaNativeGame.belthasar`). Where the page would load its wasm, it
+  asks the app: `start()` writes the page's files (`ct_assets.dat` from the player's own browser storage, settings,
+  save, bags, names) into a run folder and starts the engine, which joins the app on a TCP line on 127.0.0.1
+  (`CT_BRIDGE=port:key`; `[u32 len][type][payload]`: K key, F flag, P party frames, G go, Q quit down; S/H/R/A/V/I/M
+  frame, hash, report, achievement, save, info, marks up). A party with a PC player plays in lockstep (the web's
+  rollback is wasm only); PC and web players stay in sync frame by frame. Solo saves go to the bot (`/ct/solo`,
+  newest wins). The game's window: F11 / Alt+Enter. Switch: `belthasarBrowser`. Tests run a stand-in engine
+  (`test/fixtures/fake-belthasar.js`), and the real one when `ARMENIABOT_CT_ENGINE` names it.
 
 ## Releases and updates
 

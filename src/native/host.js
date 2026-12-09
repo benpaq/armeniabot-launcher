@@ -3,7 +3,8 @@
 // page in the app's built-in browser. Only Procedural Crystal so far (crystal.js): its Lua game on LÖVE 11.5, the
 // engine it was made for, with the files it plays coming from the bot every start (so the PC and the web always play
 // the same build); and Custom Emerald (creator.js, app build 18), the same engine's Gen 3 side; Gold Guy Drop (drop.js, app build 23); Club Penguin (waddle.js, app build 24), a Flash game, on Ruffle's own desktop
-// program (ruffle.exe, scripts/fetch-ruffle.js) instead of LÖVE. The engine (love.exe
+// program (ruffle.exe, scripts/fetch-ruffle.js) instead of LÖVE;
+// Chrono Trigger (belthasar.js, app build 27): the Belthasar C engine as a Windows program, downloaded from the bot. The engine (love.exe
 // and its DLLs, from love2d.org: scripts/fetch-love.js) and the native layer (native/common, shared, plus
 // native/<game>) ship inside the app; nothing of the game itself does, and never a ROM.
 //
@@ -17,6 +18,7 @@ const { createBoundless } = require('./boundless');
 const { createDrop } = require('./drop');
 const { createRogue } = require('./rogue');
 const { createWaddle } = require('./waddle');
+const { createBelthasar } = require('./belthasar');
 
 // where the engine and the native layers are: inside the installed app (resources\native), or the repo's own
 // native\ folder when the app runs from its source (npm start; ARMENIABOT_LOVE for a LÖVE somewhere else)
@@ -65,11 +67,13 @@ function encodeFrame(nativeImage, rgba, width, height) {
   return 'data:image/jpeg;base64,' + img.toJPEG(80).toString('base64');
 }
 
-const PORTS = ['crystal', 'creator', 'boundless', 'drop', 'waddle', 'rogue'];
+const PORTS = ['crystal', 'creator', 'boundless', 'drop', 'waddle', 'belthasar', 'rogue'];
 // ports on Ruffle (Flash), not LÖVE
-const ON_RUFFLE = new Set(['waddle']);
+const ON_RUFFLE = new Set(['waddle', 'belthasar']);
 // ports that are plain LÖVE games already and need no native layer of the app's (native/<id>)
 const NO_LAYER = new Set(['drop']);
+// ports whose engine is not LÖVE: their own program, from the bot (Windows only; ARMENIABOT_CT_ENGINE elsewhere, for tests)
+const OWN_ENGINE = { belthasar: () => process.platform === 'win32' || !!process.env.ARMENIABOT_CT_ENGINE };
 // ports that are web games at heart (no LÖVE): the game installed on this PC in a window of its own (rogue.js)
 const WINDOW_PORTS = new Set(['rogue']);
 // what the library says about how such a port runs (state(id).nativeNote; the library's PORT line)
@@ -83,7 +87,7 @@ const ROM_FILTER = {
 };
 
 function createNative({ app, net, nativeImage, dialog, shell, roms, server, userAgent, getWindow, send, BrowserWindow, ipcMain, session, log = console }) {
-  const has = id => PORTS.includes(id) && (WINDOW_PORTS.has(id) ? true : ON_RUFFLE.has(id) ? fs.existsSync(ruffleExe(app)) : fs.existsSync(loveExe(app)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
+  const has = id => PORTS.includes(id) && (WINDOW_PORTS.has(id) ? true : OWN_ENGINE[id] ? OWN_ENGINE[id]() : ON_RUFFLE.has(id) ? fs.existsSync(ruffleExe(app)) : fs.existsSync(loveExe(app)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
     && fs.existsSync(path.join(nativeRoot(app), 'common', 'native', 'init.lua')))));
   const shims = id => [path.join(nativeRoot(app), 'common'), path.join(nativeRoot(app), id)];
   const dataRoot = path.join(app.getPath('userData'), 'native');
@@ -164,7 +168,17 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       runtime: () => ({ exe: ruffleExe(app), args: [] }),
       emit, log
     }),
-    // PokéRogue (app build 27): the bot's PokéRogue page in a window of its own, its files kept on this PC (rogue.js)
+    // Chrono Trigger (app build 27): the Belthasar engine as a Windows program (from the bot), and the bot's own
+    // Belthasar page (lobby, party, saves) in a window of the app's that starts it (belthasar.js, belthasar-preload.js)
+    belthasar: createBelthasar({
+      server, fetch: (url, o) => net.fetch(url, o),
+      dataDir: path.join(dataRoot, 'belthasar'),
+      // (ARMENIABOT_CT_ENGINE: an engine build somewhere else, e.g. a Linux one while working on the app)
+      runtime: () => (process.env.ARMENIABOT_CT_ENGINE ? { exe: process.env.ARMENIABOT_CT_ENGINE, args: [] } : null),
+      openPage: (url, o) => pageWindow(url, o, { title: 'Chrono Trigger', icon: path.join(__dirname, 'belthasar-icon.png'), preload: 'belthasar-preload.js', bg: '#0a0d2e', width: 1100, height: 760 }),
+      emit, log
+    }),
+    // PokéRogue (app build 28): the bot's PokéRogue page in a window of its own, its files kept on this PC (rogue.js)
     rogue: createRogue({
       server, session, BrowserWindow, shell,
       dataDir: path.join(dataRoot, 'rogue'),
@@ -176,13 +190,18 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
   };
 
   // the Boundless page's window: the bot's page only, no other site, a normal window the player can move
-  function boundlessPage(url, { closed }) {
+  function boundlessPage(url, o) {
+    return pageWindow(url, o, { title: 'Pokémon Boundless', icon: path.join(nativeRoot(app), 'boundless', 'native', 'icon.png'), preload: 'boundless-preload.js', bg: '#0b1018' });
+  }
+  // a game's page in a window of its own (Boundless, Chrono Trigger): closed() when it closes, reloaded() each time
+  // it loads (again)
+  function pageWindow(url, { closed, reloaded }, look) {
     const w = new BrowserWindow({
-      width: 960, height: 640, minWidth: 640, minHeight: 440, title: 'Pokémon Boundless',
-      icon: path.join(nativeRoot(app), 'boundless', 'native', 'icon.png'),
-      backgroundColor: '#0b1018', show: false, autoHideMenuBar: true,
+      width: look.width || 960, height: look.height || 640, minWidth: 640, minHeight: 440, title: look.title,
+      icon: look.icon,
+      backgroundColor: look.bg, show: false, autoHideMenuBar: true,
       webPreferences: {
-        preload: path.join(__dirname, 'boundless-preload.js'),
+        preload: path.join(__dirname, look.preload),
         contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false,
         backgroundThrottling: false, disableDialogs: true
       }
@@ -194,6 +213,7 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     wc.setWindowOpenHandler(({ url: to }) => { if (/^https?:/.test(to)) shell.openExternal(to).catch(() => {}); return { action: 'deny' }; });
     w.once('ready-to-show', () => { if (!w.isDestroyed()) w.show(); });
     w.on('closed', () => closed());
+    if (reloaded) wc.on('did-navigate', () => reloaded());
     w.loadURL(url);
     return {
       send: (ch, ...a) => { if (!w.isDestroyed()) wc.send(ch, ...a); },
@@ -213,6 +233,18 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     for (const ch of ['start', 'go', 'view', 'buttons', 'close']) {
       ipcMain.on(`boundless:${ch}`, (e, ...a) => { if (from(e)) games.boundless.ipc(ch, ...a); });
     }
+    // (only Chrono Trigger's page window is heard on these)
+    const fromCt = e => games.belthasar.owns(e.sender);
+    for (const ch of ['start', 'push', 'flag', 'view', 'close']) {
+      ipcMain.on(`belthasar:${ch}`, (e, ...a) => { if (fromCt(e)) games.belthasar.ipc(ch, ...a); });
+    }
+    // its sign-in: the library's own (what the library hands a game page in its frame)
+    ipcMain.handle('belthasar:signin', async e => {
+      if (!fromCt(e)) return null;
+      const w = getWindow();
+      if (!w || w.isDestroyed()) return null;
+      try { const t = await w.webContents.executeJavaScript('(window.__armeniaLibrary && window.__armeniaLibrary.token && window.__armeniaLibrary.token()) || ""'); return typeof t === 'string' ? t : null; } catch { return null; }
+    });
     // (and only PokéRogue's own window on these)
     ipcMain.on('rogue:token', e => { e.returnValue = games.rogue.owns(e.sender) ? games.rogue.ipc('token') : ''; });
     for (const ch of ['ach', 'library', 'fullscreen']) {
@@ -236,4 +268,4 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
   };
 }
 
-module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, ruffleExe, nativeRoot, PORTS, NO_LAYER, ON_RUFFLE, WINDOW_PORTS, NOTES };
+module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, ruffleExe, nativeRoot, PORTS, NO_LAYER, ON_RUFFLE, OWN_ENGINE, WINDOW_PORTS, NOTES };
