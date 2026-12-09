@@ -1,2 +1,3 @@
 New game: Pokémon Infinite Fusion. Touch buttons on the screen (a D-pad, A, B, RUN, ITEMS, L, R and LINK), and a typing box with your phone's keyboard when the game asks for a name.
 Your Infinite Fusion saves are the same ones as on Discord, the web and the PC app.
+Procedural Crystal is in the Android app as its own program on your phone: pick your Pokémon Crystal ROM once, same save and world as everywhere else.
