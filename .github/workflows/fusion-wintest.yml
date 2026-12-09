@@ -56,14 +56,15 @@ jobs:
           Get-Content mkxp.json
           function Debug($name) {
             $p = Start-Process -FilePath $cdb.FullName -ArgumentList @('-g', '-G', '-o', '-logo', "$env:RUNNER_TEMP\$name.txt", '-c', '".lastevent; r; kn 40; lmf; q"', '.\Game.exe') -PassThru -NoNewWindow
-            if (-not (Wait-Process -Id $p.Id -Timeout 90 -ErrorAction SilentlyContinue; $p.HasExited)) { Write-Host "$name still running after 90 s"; Stop-Process -Id $p.Id -Force; Get-Process Game -ErrorAction SilentlyContinue | Stop-Process -Force }
+            Wait-Process -Id $p.Id -Timeout 90 -ErrorAction SilentlyContinue
+            if (-not $p.HasExited) { Write-Host "$name still running after 90 s"; Stop-Process -Id $p.Id -Force; Get-Process Game -ErrorAction SilentlyContinue | Stop-Process -Force }
             Get-Content "$env:RUNNER_TEMP\$name.txt" -ErrorAction SilentlyContinue | Select-Object -Last 120
           }
           Debug 'ours'
           Write-Host '==== the plain game (no mkxp.json)'
           Rename-Item mkxp.json mkxp.json.off
           Debug 'plain'
-
+      - name: Why the game stopped (Windows' own error report)
         if: always()
         shell: pwsh
         run: |
