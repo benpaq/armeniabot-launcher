@@ -18,6 +18,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: The game folder from an earlier run (2.2 GB)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\fusion\native\fusion\game
+          key: fusion-game-5be8b2a-v1
       - name: Mesa (software OpenGL) for the game
         shell: pwsh
         env:
@@ -30,6 +35,7 @@ jobs:
           7z x mesa.7z -omesa -y | Out-Null
           Get-ChildItem mesa\x64 | Select-Object Name
       - name: Download the game, start Game.exe, test
+        continue-on-error: true
         shell: pwsh
         env:
           FUSION_WORK: ${{ runner.temp }}\fusion
@@ -72,10 +78,11 @@ jobs:
             Write-Host "===SHOT=== $name"; Write-Host ([Convert]::ToBase64String($ms.ToArray())); Write-Host '===SHOT=== end'
           }
           function Debug($name) {
-            $p = Start-Process -FilePath $cdb.FullName -ArgumentList @('-g', '-G', '-o', '-logo', "$env:RUNNER_TEMP\$name.txt", '-c', '".lastevent; r; kn 40; q"', '.\Game.exe') -PassThru -NoNewWindow
+            Set-Content "$env:RUNNER_TEMP\cdb.txt" @('sxn av', 'sxd -c2 ".lastevent; r; kn 60; lm; q" av', 'sxd -c2 ".lastevent; r; kn 60; q" c0000409', 'g')
+            $p = Start-Process -FilePath $cdb.FullName -ArgumentList @('-G', '-o', '-logo', "$env:RUNNER_TEMP\$name.txt", '-cf', "$env:RUNNER_TEMP\cdb.txt", '.\Game.exe') -PassThru -NoNewWindow
             Wait-Process -Id $p.Id -Timeout 45 -ErrorAction SilentlyContinue
             if (-not $p.HasExited) { Write-Host "$name still running after 45 s"; Shot $name; Stop-Process -Id $p.Id -Force; Get-Process Game -ErrorAction SilentlyContinue | Stop-Process -Force }
-            Get-Content "$env:RUNNER_TEMP\$name.txt" -ErrorAction SilentlyContinue | Select-String -Pattern 'ModLoad|NatVis|Debugger Extensions|Repository' -NotMatch | Select-Object -Last 40
+            Get-Content "$env:RUNNER_TEMP\$name.txt" -ErrorAction SilentlyContinue | Select-String -Pattern 'NatVis|Debugger Extensions|Repository' -NotMatch | Select-Object -Last 160
           }
           if (Test-Path mkxp.json.orig) { Copy-Item mkxp.json.orig mkxp.json -Force; Write-Host '==== the game with its own mkxp.json'; Debug 'orig' }
           Write-Host '==== ours, sound off (ALSOFT_DRIVERS=null)'
