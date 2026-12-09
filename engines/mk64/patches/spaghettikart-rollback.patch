@@ -1,0 +1,559 @@
+diff -ruN '--exclude=.git' '--exclude=b64' '--exclude=*.orig' '--exclude=cmake_install.cmake' '--exclude=install_config.h' '--exclude=CMakeFiles' a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt	2026-11-14 18:04:20.455609989 +0000
++++ b/CMakeLists.txt	2026-11-14 17:15:49.337155654 +0000
+@@ -332,7 +332,18 @@
+     -sFORCE_FILESYSTEM=1 -lidbfs.js -sEXIT_RUNTIME=0
+     "-sEXPORTED_RUNTIME_METHODS=['FS','callMain','ccall','cwrap','HEAPU8','HEAP8']"
+     -sEXPORTED_FUNCTIONS=['_main','_malloc','_free','_mk64_web_hash','_mk64_web_hash_part']
+-    -sERROR_ON_UNDEFINED_SYMBOLS=1 -sINVOKE_RUN=0 --profiling-funcs)
++    -sERROR_ON_UNDEFINED_SYMBOLS=1 -sINVOKE_RUN=0 --profiling-funcs
++    "-Wl,-Map=${CMAKE_BINARY_DIR}/link.map")
++  # Rollback (src/port/web_rb64.c): SDL's statics on pages of their own, between two pad archives, all three built
++  # without LTO and linked after everything else (so nothing else lands between them)
++  foreach(rbpad rbpad1 rbpad2)
++    string(REPLACE "rbpad" "webrb/rb_pad" rbsrc "${rbpad}")
++    add_library(${rbpad} STATIC "${rbsrc}.c")
++    target_compile_options(${rbpad} PRIVATE -fno-lto)
++    set_target_properties(${rbpad} PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/rbpad")
++    add_dependencies(${PROJECT_NAME} ${rbpad})
++  endforeach()
++  set(CMAKE_CXX_STANDARD_LIBRARIES "${CMAKE_CXX_STANDARD_LIBRARIES} ${CMAKE_BINARY_DIR}/rbpad/librbpad1.a ${EMSCRIPTEN_SYSROOT}/lib/wasm64-emscripten/libSDL2.a ${CMAKE_BINARY_DIR}/rbpad/librbpad2.a")
+ endif()
+ 
+ 
+diff -ruN '--exclude=.git' '--exclude=b64' '--exclude=*.orig' '--exclude=cmake_install.cmake' '--exclude=install_config.h' '--exclude=CMakeFiles' a/libultraship/include/fast/Fast3dWindow.h b/libultraship/include/fast/Fast3dWindow.h
+--- a/libultraship/include/fast/Fast3dWindow.h	2026-02-05 00:42:08.000000000 +0000
++++ b/libultraship/include/fast/Fast3dWindow.h	2026-11-14 17:14:08.877136076 +0000
+@@ -62,6 +62,11 @@
+     static bool KeyDown(int32_t scancode);
+     static bool KeyUp(int32_t scancode);
+     static void AllKeysUp();
++
++  public:
++    void RbResync(); // (web rollback) see Interpreter::RbResync
++
++  protected:
+     static bool MouseButtonDown(int button);
+     static bool MouseButtonUp(int button);
+     static void OnFullscreenChanged(bool isNowFullscreen);
+diff -ruN '--exclude=.git' '--exclude=b64' '--exclude=*.orig' '--exclude=cmake_install.cmake' '--exclude=install_config.h' '--exclude=CMakeFiles' a/libultraship/include/fast/backends/gfx_opengl.h b/libultraship/include/fast/backends/gfx_opengl.h
+--- a/libultraship/include/fast/backends/gfx_opengl.h	2026-11-14 18:04:20.459008006 +0000
++++ b/libultraship/include/fast/backends/gfx_opengl.h	2026-11-14 17:13:59.409401111 +0000
+@@ -94,6 +94,7 @@
+     void SetTextureFilter(FilteringMode mode) override;
+     FilteringMode GetTextureFilter() override;
+     void SetSrgbMode() override;
++    void RbResync() override;
+     ImTextureID GetTextureById(int id) override;
+ 
+   private:
+diff -ruN '--exclude=.git' '--exclude=b64' '--exclude=*.orig' '--exclude=cmake_install.cmake' '--exclude=install_config.h' '--exclude=CMakeFiles' a/libultraship/include/fast/backends/gfx_rendering_api.h b/libultraship/include/fast/backends/gfx_rendering_api.h
+--- a/libultraship/include/fast/backends/gfx_rendering_api.h	2026-02-05 00:42:08.000000000 +0000
++++ b/libultraship/include/fast/backends/gfx_rendering_api.h	2026-11-14 17:13:59.408531857 +0000
+@@ -72,6 +72,9 @@
+     virtual FilteringMode GetTextureFilter() = 0;
+     virtual void SetSrgbMode() = 0;
+     virtual ImTextureID GetTextureById(int id) = 0;
++    // (web rollback, mk64 web_rb64.c) memory just went back to an earlier frame but the GPU did not: forget what was
++    // last sent to it
++    virtual void RbResync() { mLastDepthTest = -1; mLastDepthMask = -1; mLastZmodeDecal = -1; }
+ 
+   protected:
+     int8_t mCurrentDepthTest = 0;
+diff -ruN '--exclude=.git' '--exclude=b64' '--exclude=*.orig' '--exclude=cmake_install.cmake' '--exclude=install_config.h' '--exclude=CMakeFiles' a/libultraship/include/fast/backends/gfx_sdl.h b/libultraship/include/fast/backends/gfx_sdl.h
+--- a/libultraship/include/fast/backends/gfx_sdl.h	2026-02-05 00:42:08.000000000 +0000
++++ b/libultraship/include/fast/backends/gfx_sdl.h	2026-11-14 17:13:59.411482334 +0000
+@@ -38,6 +38,7 @@
+     bool IsRunning() override;
+     void Destroy() override;
+     bool IsFullscreen() override;
++    void RbResync() override;
+ 
+   private:
+     void SetFullscreenImpl(bool on, bool call_callback);
+diff -ruN '--exclude=.git' '--exclude=b64' '--exclude=*.orig' '--exclude=cmake_install.cmake' '--exclude=install_config.h' '--exclude=CMakeFiles' a/libultraship/include/fast/backends/gfx_window_manager_api.h b/libultraship/include/fast/backends/gfx_window_manager_api.h
+--- a/libultraship/include/fast/backends/gfx_window_manager_api.h	2026-02-05 00:42:08.000000000 +0000
++++ b/libultraship/include/fast/backends/gfx_window_manager_api.h	2026-11-14 17:13:59.411309223 +0000
+@@ -37,6 +37,7 @@
+     virtual bool IsRunning() = 0;
+     virtual void Destroy() = 0;
+     virtual bool IsFullscreen() = 0;
++    virtual void RbResync() {} // (web rollback) events seen since the frame memory went back to
+ 
+   protected:
+     void (*mOnFullscreenChanged)(bool isNowFullscreen);
+diff -ruN '--exclude=.git' '--exclude=b64' '--exclude=*.orig' '--exclude=cmake_install.cmake' '--exclude=install_config.h' '--exclude=CMakeFiles' a/libultraship/include/fast/interpreter.h b/libultraship/include/fast/interpreter.h
+--- a/libultraship/include/fast/interpreter.h	2026-02-05 00:42:08.000000000 +0000
++++ b/libultraship/include/fast/interpreter.h	2026-11-14 17:13:59.412480865 +0000
+@@ -192,6 +192,7 @@
+     uint32_t texture_id;
+     uint8_t cms, cmt;
+     bool linear_filter;
++    uint32_t rb_serial = 0; // (web rollback) the upload this entry made (web_rb64.c rb_tex_note)
+ 
+     std::list<struct TextureCacheMapIter>::iterator lru_location;
+ };
+@@ -393,6 +394,7 @@
+     ShaderProgram* LookupOrCreateShaderProgram(uint64_t id0, uint64_t id1);
+     ColorCombiner* LookupOrCreateColorCombiner(const ColorCombinerKey& key);
+     void TextureCacheClear();
++    void RbResync();
+     bool TextureCacheLookup(int i, const TextureCacheKey& key);
+     void TextureCacheDelete(const uint8_t* origAddr);
+     void ImportTextureRgba16(int tile, bool importReplacement);
+Binary files a/libultraship/libImGui.a and b/libultraship/libImGui.a differ
+Binary files a/libultraship/libstb.a and b/libultraship/libstb.a differ
+diff -ruN '--exclude=.git' '--exclude=b64' '--exclude=*.orig' '--exclude=cmake_install.cmake' '--exclude=install_config.h' '--exclude=CMakeFiles' a/libultraship/src/fast/Fast3dWindow.cpp b/libultraship/src/fast/Fast3dWindow.cpp
+--- a/libultraship/src/fast/Fast3dWindow.cpp	2026-02-05 00:42:08.000000000 +0000
++++ b/libultraship/src/fast/Fast3dWindow.cpp	2026-11-14 17:14:14.934799251 +0000
+@@ -327,6 +327,15 @@
+     return mInterpreter->mGfxFrameBuffer;
+ }
+ 
++void Fast3dWindow::RbResync() {
++    if (mInterpreter != nullptr) {
++        mInterpreter->RbResync();
++    }
++    if (mWindowManagerApi != nullptr) {
++        mWindowManagerApi->RbResync();
++    }
++}
++
+ const char* Fast3dWindow::GetKeyName(int32_t scancode) {
+     return mWindowManagerApi->GetKeyName(scancode);
+ }
+diff -ruN '--exclude=.git' '--exclude=b64' '--exclude=*.orig' '--exclude=cmake_install.cmake' '--exclude=install_config.h' '--exclude=CMakeFiles' a/libultraship/src/fast/backends/gfx_opengl.cpp b/libultraship/src/fast/backends/gfx_opengl.cpp
+--- a/libultraship/src/fast/backends/gfx_opengl.cpp	2026-11-14 18:04:20.459117653 +0000
++++ b/libultraship/src/fast/backends/gfx_opengl.cpp	2026-11-14 17:13:59.411013345 +0000
+@@ -528,6 +528,15 @@
+     return ret;
+ }
+ 
++// (web rollback) after a go-back: no program counted as in use, every attribute off (the next LoadShader turns on its own)
++void GfxRenderingAPIOGL::RbResync() {
++    GfxRenderingAPI::RbResync();
++    for (GLuint i = 0; i < 16; i++) {
++        glDisableVertexAttribArray(i);
++    }
++    mCurrentShaderProgram = nullptr;
++}
++
+ void GfxRenderingAPIOGL::DeleteTexture(uint32_t texID) {
+     glDeleteTextures(1, &texID);
+ }
+diff -ruN '--exclude=.git' '--exclude=b64' '--exclude=*.orig' '--exclude=cmake_install.cmake' '--exclude=install_config.h' '--exclude=CMakeFiles' a/libultraship/src/fast/backends/gfx_sdl2.cpp b/libultraship/src/fast/backends/gfx_sdl2.cpp
+--- a/libultraship/src/fast/backends/gfx_sdl2.cpp	2026-11-14 18:04:20.459238252 +0000
++++ b/libultraship/src/fast/backends/gfx_sdl2.cpp	2026-11-14 17:13:59.411958695 +0000
+@@ -535,6 +535,23 @@
+     return 0;
+ }
+ 
++// (web rollback, mk64 web_rb64.c) memory went back to an earlier frame; SDL did not (it is kept out). Key presses and
++// releases and the window's size seen since then would be lost: take them again from SDL.
++void GfxWindowBackendSDL2::RbResync() {
++    Ship::Context::GetInstance()->GetControlDeck()->ProcessKeyboardEvent(Ship::KbEventType::LUS_KB_EVENT_ALL_KEYS_UP,
++                                                                         Ship::KbScancode::LUS_KB_UNKNOWN);
++    int n = 0;
++    const Uint8* keys = SDL_GetKeyboardState(&n);
++    for (int i = 0; keys != nullptr && i < n && i < 512; i++) {
++        if (keys[i]) {
++            OnKeydown(i);
++        }
++    }
++    if (mWnd != nullptr) {
++        SDL_GL_GetDrawableSize(mWnd, &mWindowWidth, &mWindowHeight);
++    }
++}
++
+ void GfxWindowBackendSDL2::OnKeydown(int scancode) const {
+     int key = TranslateScancode(scancode);
+     if (mOnKeyDown != nullptr) {
+diff -ruN '--exclude=.git' '--exclude=b64' '--exclude=*.orig' '--exclude=cmake_install.cmake' '--exclude=install_config.h' '--exclude=CMakeFiles' a/libultraship/src/fast/interpreter.cpp b/libultraship/src/fast/interpreter.cpp
+--- a/libultraship/src/fast/interpreter.cpp	2026-02-05 00:42:08.000000000 +0000
++++ b/libultraship/src/fast/interpreter.cpp	2026-11-14 17:13:59.414608886 +0000
+@@ -405,6 +405,45 @@
+     return &mPrevCombiner->second;
+ }
+ 
++#ifdef __EMSCRIPTEN__
++// (web rollback, SpaghettiKart src/port/web_rb64.c) the GL texture each name holds, kept out of rollback
++extern "C" uint32_t rb_tex_note(uint32_t id);
++extern "C" uint32_t rb_tex_serial(uint32_t id);
++#define RB_TEX_NOTE(v) ((v).rb_serial = rb_tex_note((v).texture_id))
++#else
++#define RB_TEX_NOTE(v) ((void)0)
++#endif
++
++// (web rollback) memory just went back to the start of an earlier frame, the GPU did not. What this side remembers
++// about the GPU is stale: the texture cache keeps only entries whose GL texture still holds their upload (a texture
++// name given to another texture since goes back to the free list), and the rest is sent again before the next draw.
++void Interpreter::RbResync() {
++#ifdef __EMSCRIPTEN__
++    for (auto it = mTextureCache.map.begin(); it != mTextureCache.map.end();) {
++        if (it->second.rb_serial != rb_tex_serial(it->second.texture_id)) {
++            mTextureCache.lru.erase(it->second.lru_location);
++            mTextureCache.free_texture_ids.push_back(it->second.texture_id);
++            it = mTextureCache.map.erase(it);
++        } else {
++            ++it;
++        }
++    }
++#endif
++    for (int i = 0; i < SHADER_MAX_TEXTURES; i++) {
++        mRenderingState.mTextures[i] = nullptr;
++    }
++    mRdp->textures_changed[0] = true;
++    mRdp->textures_changed[1] = true;
++    mRapi->RbResync();
++    mRenderingState.mShaderProgram = nullptr;
++    mRenderingState.depth_test_and_mask = 0xFF;
++    mRapi->SetUseAlpha(mRenderingState.alpha_blend);
++    mRapi->SetZmodeDecal(mRenderingState.decal_mode);
++    mRenderingState.viewport = {};
++    mRenderingState.scissor = {};
++    mRdp->viewport_or_scissor_changed = true;
++}
++
+ void Interpreter::TextureCacheClear() {
+     for (const auto& entry : mTextureCache.map) {
+         mTextureCache.free_texture_ids.push_back(entry.second.texture_id);
+@@ -445,6 +484,7 @@
+     TextureCacheNode* node = &*it;
+     node->second.texture_id = texture_id;
+     node->second.lru_location = mTextureCache.lru.insert(mTextureCache.lru.end(), { it });
++    RB_TEX_NOTE(node->second);
+ 
+     mRapi->SelectTexture(i, texture_id);
+     mRapi->SetSamplerParameters(i, false, 0, 0);
+@@ -1589,6 +1629,7 @@
+                 mRenderingState.mTextures[i]->second.linear_filter = linear_filter;
+                 mRenderingState.mTextures[i]->second.cms = cms;
+                 mRenderingState.mTextures[i]->second.cmt = cmt;
++                RB_TEX_NOTE(mRenderingState.mTextures[i]->second);
+             }
+         }
+     }
+Binary files a/libultraship/src/libultraship.a and b/libultraship/src/libultraship.a differ
+diff -ruN '--exclude=.git' '--exclude=b64' '--exclude=*.orig' '--exclude=cmake_install.cmake' '--exclude=install_config.h' '--exclude=CMakeFiles' a/src/port/Engine.cpp b/src/port/Engine.cpp
+--- a/src/port/Engine.cpp	2026-11-14 18:04:20.465536305 +0000
++++ b/src/port/Engine.cpp	2026-11-14 17:16:03.100342655 +0000
+@@ -506,6 +506,9 @@
+             mix_buffer[i] = nas_buffer[i] + ((int16_t)(hmas_buffer[i] * 32767.0f) * master_vol);
+         }
+ 
++#ifdef __EMSCRIPTEN__
++        if (mk64_web_no_draw()) return;   // (a frame run again after a rollback, or catching up: its sound went out already)
++#endif
+         AudioPlayerPlayFrame((u8*) mix_buffer, 2 * num_audio_samples * 4);
+ 
+ }
+diff -ruN '--exclude=.git' '--exclude=b64' '--exclude=*.orig' '--exclude=cmake_install.cmake' '--exclude=install_config.h' '--exclude=CMakeFiles' a/src/port/Game.cpp b/src/port/Game.cpp
+--- a/src/port/Game.cpp	2026-11-14 18:04:20.465679297 +0000
++++ b/src/port/Game.cpp	2026-11-14 17:16:03.100896043 +0000
+@@ -935,6 +935,7 @@
+ 
+ #ifdef __EMSCRIPTEN__
+ extern "C" void mk64_web_run(void (*frame)(void));
++extern "C" void rb_mk64_init(void);
+ #endif
+ 
+ void push_frame() {
+@@ -983,6 +984,9 @@
+     setlocale(LC_ALL, ".UTF8");
+ #endif
+     // load_wasm();
++#ifdef __EMSCRIPTEN__
++    rb_mk64_init();   // (rollback, web_rb64.c) SDL's heap is kept out of it: before SDL's first allocation
++#endif
+     GameEngine::Create();
+     audio_init();
+     sound_init();
+diff -ruN '--exclude=.git' '--exclude=b64' '--exclude=*.orig' '--exclude=cmake_install.cmake' '--exclude=install_config.h' '--exclude=CMakeFiles' a/src/port/mk64_web.cpp b/src/port/mk64_web.cpp
+--- a/src/port/mk64_web.cpp	2026-11-14 18:04:20.465893874 +0000
++++ b/src/port/mk64_web.cpp	2026-11-14 17:16:03.099052446 +0000
+@@ -11,6 +11,9 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <cstdio>
++#include <memory>
++#include "ship/Context.h"
++#include "fast/Fast3dWindow.h"
+ 
+ extern "C" {
+ extern uint8_t gPlayers[];            // Player gPlayers[8], 0xDD8 bytes each (common_structs.h)
+@@ -21,6 +24,8 @@
+ #define kPlayerSize ((size_t)(gPlayerTwo - gPlayers))
+ 
+ static void (*sFrame)(void) = nullptr;
++extern "C" int rb_mk64_frame(void);
++extern "C" int mk64_rb_resim(void);
+ static double sNext = 0;
+ 
+ EM_JS(int, mk64_page_pace, (void), {
+@@ -36,7 +41,8 @@
+         n = 0;
+         while (now + 1.0 >= sNext && n < 2) { n++; sNext += step; }
+     }
+-    for (int i = 0; i < n; i++) sFrame();
++    // (rollback, web_rb64.c) before each frame: a boundary, and maybe a go-back first, then the frames since run again
++    for (int i = 0; i < n; i++) { n += rb_mk64_frame(); sFrame(); }
+ }
+ 
+ // Online, the page hands the game the race's four pads for this frame (and sends what this player holds on).
+@@ -128,7 +134,14 @@
+ 
+ // Catching up with an online race (a late joiner or one coming back): the page says to skip drawing
+ EM_JS(int, mk64_page_no_draw, (void), { return Module.mk64NoDraw ? 1 : 0; });
+-extern "C" int mk64_web_no_draw(void) { return mk64_page_no_draw(); }
++extern "C" int mk64_web_no_draw(void) { return mk64_rb_resim() || mk64_page_no_draw(); }
++
++// (rollback) memory just went back to an earlier frame; the GPU, SDL and the browser did not: the renderer forgets what
++// it sent the GPU, and keys and the window's size are taken again from SDL
++extern "C" void mk64_rb_gfx_reset(void) {
++    auto w = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetInstance()->GetWindow());
++    if (w != nullptr) w->RbResync();
++}
+ 
+ // A check of the race's state every few seconds online: the same on every PC unless the games went out of step
+ extern "C" EMSCRIPTEN_KEEPALIVE uint32_t mk64_web_hash(void) {
+diff -ruN '--exclude=.git' '--exclude=b64' '--exclude=*.orig' '--exclude=cmake_install.cmake' '--exclude=install_config.h' '--exclude=CMakeFiles' a/src/port/web_rb64.c b/src/port/web_rb64.c
+--- a/src/port/web_rb64.c	1970-01-01 00:00:00.000000000 +0000
++++ b/src/port/web_rb64.c	2026-11-14 17:54:52.410419425 +0000
+@@ -0,0 +1,217 @@
++// web_rb64.c -- rollback's undo for the Mario Kart 64 web build (wasm64): going back to the start of an earlier frame
++// exactly. The same method as Belthasar's web_rb.c (netcode fixes 21).
++//
++// The build instruments every store the game makes (rbinst64.py, after linking): before a frame first writes a 4 KB
++// page of memory, a copy of that page as it was goes here. Going back to frame G puts back, newest first, the copies of
++// every frame since G: the whole memory is then as it was when G started -- the race, the C++ engine's objects, malloc,
++// the renderer's own bookkeeping -- without listing a single variable. A boundary is always taken between two game
++// frames (mk64_web.cpp's Tick, rb_mk64_frame), where the game's call stack is empty.
++//
++// Kept out (pages marked 2, never copied, never put back): this file's own state, the C stack (empty of game frames at
++// every boundary), and SDL (its statics, isolated by rb_pad1/rb_pad2 in the link, and its heap: SDL_SetMemoryFunctions
++// points it at the arena here) with the JS side's mallocs (the glue's _malloc is rb_js_malloc, the same arena): those
++// change on their own (key events, the sound device) and must never go back.
++// After a go-back the renderer is told its idea of the GPU's state is stale (mk64_rb_gfx_reset), since the GPU itself
++// never goes back. Functions named rb_* are never instrumented.
++#ifdef __EMSCRIPTEN__
++#include <emscripten.h>
++#include <emscripten/stack.h>
++#include <stdint.h>
++#include <stddef.h>
++#include <string.h>
++#include <SDL.h>
++
++#define RB_PAGE 4096u
++#define RB_NPAGES (1u << 20)              // 4 GB, the most memory can grow to
++#define RB_SLOTS 24576u                    // 96 MB of copies
++#define RB_FRAMES 128u                     // how many frame boundaries are remembered
++#define RB_ARENA (32u << 20)               // SDL's and the JS side's heap (32 MB)
++
++uint8_t rb_dirty[RB_NPAGES] __attribute__((aligned(4096)));   // 0 not written this frame, 1 written (copied), 2 kept out
++static uint8_t rb_copy[RB_SLOTS][RB_PAGE] __attribute__((aligned(4096)));
++typedef struct {
++  uint32_t page[RB_SLOTS];
++  uint32_t n;
++  uint32_t segAt[RB_FRAMES];
++  long cur, floor;
++  uint32_t openAt;
++  int on;
++  uint32_t copies, restores, putBack, overflows, maxFrame, lastN;
++  long resimUntil;                         // frames before this one are being run again (not drawn, no sound out)
++  int resim;
++  uint32_t texSerial;                      // (the renderer) the last GL texture upload
++  uint32_t tex[1u << 18];                  // the upload each GL texture name holds now (WebGL names only go up)
++} RbState;
++static union { RbState s; uint8_t pages[(sizeof(RbState) + 4095) & ~4095u]; } RU __attribute__((aligned(4096))) = { .s = { .cur = -1, .floor = -1 } };
++#define R (RU.s)
++uint8_t rb_arena[RB_ARENA] __attribute__((aligned(4096)));
++
++__attribute__((noinline)) EMSCRIPTEN_KEEPALIVE void rb_slow(uint32_t page) {
++  if (page >= RB_NPAGES || rb_dirty[page]) return;
++  if (!R.on) { rb_dirty[page] = 2; return; }
++  rb_dirty[page] = 1;
++  uint32_t s = R.n % RB_SLOTS;
++  R.page[s] = page;
++  __builtin_memcpy(rb_copy[s], (const void*)((uintptr_t)page * RB_PAGE), RB_PAGE);
++  R.n++; R.copies++;
++  while (R.floor >= 0 && R.floor < R.cur && R.n - R.segAt[R.floor % RB_FRAMES] > RB_SLOTS) R.floor++;
++}
++__attribute__((noinline)) EMSCRIPTEN_KEEPALIVE uint64_t rb_range(uint64_t dst, uint64_t n) {
++  if (!n) return n;
++  uint64_t a = dst >> 12, b = (dst + n - 1) >> 12;
++  for (uint64_t p = a; p <= b && p < RB_NPAGES; p++) if (!rb_dirty[p]) rb_slow((uint32_t)p);
++  return n;
++}
++static void rb_markOut(uintptr_t lo, uintptr_t hi) {
++  for (uintptr_t p = lo >> 12; p < ((hi + RB_PAGE - 1) >> 12) && p < RB_NPAGES; p++) rb_dirty[p] = 2;
++}
++static uintptr_t rb_outLo[16], rb_outHi[16]; static int rb_nOut;
++// the pages around SDL's statics (webrb/rb_pad1.c, rb_pad2.c: the link puts libSDL2.a between them, rbglue64.py checks)
++extern volatile uint8_t rb_pad1_data[], rb_pad2_data[], rb_pad1_bss[], rb_pad2_bss[];
++static void rb_markAll(void) {
++  memset(rb_dirty, 0, sizeof rb_dirty);
++  rb_markOut((uintptr_t)rb_dirty, (uintptr_t)rb_dirty + sizeof rb_dirty);
++  rb_markOut((uintptr_t)rb_copy, (uintptr_t)rb_copy + sizeof rb_copy);
++  rb_markOut((uintptr_t)&RU, (uintptr_t)&RU + sizeof RU);
++  rb_markOut((uintptr_t)rb_arena, (uintptr_t)rb_arena + RB_ARENA);
++  rb_markOut(emscripten_stack_get_end(), emscripten_stack_get_base());   // (the C stack: empty of the game at a boundary)
++  rb_markOut((uintptr_t)rb_pad1_data + RB_PAGE, (uintptr_t)rb_pad2_data);   // SDL's statics
++  rb_markOut((uintptr_t)rb_pad1_bss + RB_PAGE, (uintptr_t)rb_pad2_bss);
++  for (int i = 0; i < rb_nOut; i++) rb_markOut(rb_outLo[i], rb_outHi[i]);
++}
++EMSCRIPTEN_KEEPALIVE void rb_exclude(double lo, double hi) {
++  if (rb_nOut < 16) { rb_outLo[rb_nOut] = (uintptr_t)lo; rb_outHi[rb_nOut] = (uintptr_t)hi; rb_nOut++; }
++  rb_markOut((uintptr_t)lo, (uintptr_t)hi);
++}
++EMSCRIPTEN_KEEPALIVE void rb_start(void) {
++  rb_markAll();
++  R.n = 0; R.openAt = 0; R.cur = -1; R.floor = -1; R.on = 1;
++}
++EMSCRIPTEN_KEEPALIVE void rb_stop(void) { memset(rb_dirty, 2, sizeof rb_dirty); R.on = 0; R.cur = -1; R.floor = -1; }
++static void rb_boundary(long frame) {
++  if (!R.on) return;
++  uint32_t made = R.n - R.openAt;
++  if (made > R.maxFrame) R.maxFrame = made;
++  R.lastN = made;
++  if (made > RB_SLOTS) { rb_markAll(); R.overflows++; R.floor = frame; }
++  else for (uint32_t i = R.openAt; i != R.n; i++) { uint32_t p = R.page[i % RB_SLOTS]; if (rb_dirty[p] == 1) rb_dirty[p] = 0; }
++  if (R.cur >= 0 && frame != R.cur + 1) R.floor = frame;
++  R.cur = frame;
++  R.segAt[frame % RB_FRAMES] = R.n; R.openAt = R.n;
++  if (R.floor < 0) R.floor = frame;
++  if (frame - R.floor >= (long)RB_FRAMES) R.floor = frame - (long)RB_FRAMES + 1;
++}
++static int rb_restore(long g) {
++  if (!R.on || g < R.floor || g > R.cur) return 0;
++  uint32_t from = R.segAt[g % RB_FRAMES];
++  if (R.n - from > RB_SLOTS) return 0;
++  for (uint32_t i = R.n; i != from; ) {
++    i--;
++    uint32_t s = i % RB_SLOTS, p = R.page[s];
++    __builtin_memcpy((void*)((uintptr_t)p * RB_PAGE), rb_copy[s], RB_PAGE);
++    if (rb_dirty[p] == 1) rb_dirty[p] = 0;
++    R.putBack++;
++  }
++  R.n = from; R.cur = g; R.segAt[g % RB_FRAMES] = R.n; R.openAt = R.n;
++  R.restores++;
++  return 1;
++}
++// How full the copies are since the start of frame g, 0..1 (1: out of reach)
++EMSCRIPTEN_KEEPALIVE double rb_fill(double gd) {
++  long g = (long)gd;
++  if (!R.on || g < R.floor || g > R.cur) return 1;
++  return (double)(R.n - R.segAt[g % RB_FRAMES]) / RB_SLOTS;
++}
++EMSCRIPTEN_KEEPALIVE double rb_info(int what) {
++  switch (what) {
++    case 0: return R.on; case 1: return (double)R.cur; case 2: return (double)R.floor;
++    case 3: return R.copies; case 4: return R.restores; case 5: return R.putBack; case 6: return R.n; case 7: return R.overflows;
++    case 8: return R.maxFrame; case 9: return R.lastN;
++    case 10: return (double)(uintptr_t)rb_pad1_data; case 11: return (double)(uintptr_t)rb_pad2_data;
++    case 12: return (double)(uintptr_t)rb_pad1_bss; case 13: return (double)(uintptr_t)rb_pad2_bss;
++  }
++  return 0;
++}
++
++// ---- The frame boundary (mk64_web.cpp's Tick, before each game frame) -------------------------------------------
++// The page (play.js) keeps the frame count and the pads; it says which frame runs next (-1: rollback is off), and
++// whether to go back first (to frame g, after a guess of a friend's pad turned out wrong).
++EM_JS(double, rb_page_frame, (void), { const r = Module.mk64Rb; return r && r.on ? r.frame() : -1; });
++EM_JS(double, rb_page_target, (void), { const r = Module.mk64Rb; return r ? r.target() : -1; });
++EM_JS(void, rb_page_back, (double g, int ok), { const r = Module.mk64Rb; if (r) r.back(g, ok); });
++extern void mk64_rb_gfx_reset(void);
++// Returns how many frames more to run now: after going back to g, frames g .. f-1 again, then f as it was going to.
++int rb_mk64_frame(void) {
++  double fd = rb_page_frame();
++  if (fd < 0) { if (R.on) rb_stop(); R.resim = 0; R.resimUntil = -1; return 0; }
++  long f = (long)fd;
++  if (!R.on) { rb_start(); R.resimUntil = -1; }
++  rb_boundary(f);
++  R.resim = f < R.resimUntil;
++  double gd = rb_page_target();
++  if (gd < 0 || (long)gd >= f) return 0;
++  long g = (long)gd;
++  if (!rb_restore(g)) { rb_page_back(gd, 0); return 0; }
++  if (R.resimUntil < f) R.resimUntil = f;
++  R.resim = 1;
++  mk64_rb_gfx_reset();
++  rb_page_back(gd, 1);
++  return (int)(f - g);
++}
++// a frame being run again: not drawn (mk64_web.cpp mk64_web_no_draw) and its sound not played (Engine.cpp)
++int mk64_rb_resim(void) { return R.on && R.resim; }
++
++// The renderer's texture cache (libultraship interpreter.cpp): which upload each GL texture name holds, outside rollback
++uint32_t rb_tex_note(uint32_t id) {
++  uint32_t v = ++R.texSerial;
++  if (v == 0) v = ++R.texSerial;
++  if (id < (1u << 18)) R.tex[id] = v;
++  return id < (1u << 18) ? v : 0;
++}
++uint32_t rb_tex_serial(uint32_t id) { return id < (1u << 18) ? R.tex[id] : 0; }
++
++// ---- The arena (SDL's heap and the JS side's): a small allocator of its own, never gone back --------------------------
++typedef struct RbBlk { uint64_t size; uint64_t cls; struct RbBlk* next; uint64_t pad; } RbBlk;   // 32 bytes before each block
++typedef struct { uint64_t top; RbBlk* free[32]; RbBlk* big; } RbArenaState;
++#define A (*(RbArenaState*)rb_arena)
++static int clsOf(size_t n) { int c = 4; while (((size_t)1 << c) < n) c++; return c; }
++EMSCRIPTEN_KEEPALIVE void* rb_js_malloc(size_t n) {
++  if (n == 0) n = 1;
++  if (n > ((size_t)1 << 30)) return NULL;
++  if (A.top < 4096) A.top = 4096;
++  int c = clsOf(n);
++  if (c <= 20) {
++    RbBlk* b = A.free[c];
++    if (b) { A.free[c] = b->next; return b + 1; }
++    uint64_t need = sizeof(RbBlk) + ((uint64_t)1 << c);
++    if (A.top + need > RB_ARENA) return NULL;
++    b = (RbBlk*)(rb_arena + A.top); A.top += need;
++    b->size = (uint64_t)1 << c; b->cls = (uint64_t)c; return b + 1;
++  }
++  for (RbBlk** pp = &A.big; *pp; pp = &(*pp)->next) if ((*pp)->size >= n) { RbBlk* b = *pp; *pp = b->next; return b + 1; }
++  uint64_t sz = (n + 4095) & ~(uint64_t)4095, need = sizeof(RbBlk) + sz;
++  if (A.top + need > RB_ARENA) return NULL;
++  RbBlk* b = (RbBlk*)(rb_arena + A.top); A.top += need;
++  b->size = sz; b->cls = 99; return b + 1;
++}
++EMSCRIPTEN_KEEPALIVE void rb_js_free(void* p) {
++  if (!p) return;
++  RbBlk* b = (RbBlk*)p - 1;
++  if (b->cls <= 20) { b->next = A.free[b->cls]; A.free[b->cls] = b; }
++  else { b->next = A.big; A.big = b; }
++}
++void* rb_js_calloc(size_t a, size_t b) { size_t n = a * b; void* p = rb_js_malloc(n); if (p) memset(p, 0, n); return p; }
++void* rb_js_realloc(void* p, size_t n) {
++  if (!p) return rb_js_malloc(n);
++  RbBlk* b = (RbBlk*)p - 1;
++  if (n <= b->size) return p;
++  void* q = rb_js_malloc(n);
++  if (q) { memcpy(q, p, b->size); rb_js_free(p); }
++  return q;
++}
++#endif
++
++#ifdef __EMSCRIPTEN__
++// At the very start of main: SDL's heap is the arena (kept out of rollback)
++void rb_mk64_init(void) { SDL_SetMemoryFunctions(rb_js_malloc, rb_js_calloc, rb_js_realloc, rb_js_free); }
++#endif
+diff -ruN '--exclude=.git' '--exclude=b64' '--exclude=*.orig' '--exclude=cmake_install.cmake' '--exclude=install_config.h' '--exclude=CMakeFiles' a/webrb/rb_pad1.c b/webrb/rb_pad1.c
+--- a/webrb/rb_pad1.c	1970-01-01 00:00:00.000000000 +0000
++++ b/webrb/rb_pad1.c	2026-11-14 17:15:24.440342858 +0000
+@@ -0,0 +1,6 @@
++// rb_pad1.c -- (the web build's rollback, src/port/web_rb64.c) whole pages before SDL's statics in the link (CMakeLists.txt
++// puts this archive right before libSDL2.a, both built without LTO), so SDL's statics fill pages of their own that rollback
++// keeps out.
++#include <stdint.h>
++__attribute__((used, aligned(4096))) volatile uint8_t rb_pad1_data[4096] = { 1 };
++__attribute__((used, aligned(4096))) volatile uint8_t rb_pad1_bss[4096];
+diff -ruN '--exclude=.git' '--exclude=b64' '--exclude=*.orig' '--exclude=cmake_install.cmake' '--exclude=install_config.h' '--exclude=CMakeFiles' a/webrb/rb_pad2.c b/webrb/rb_pad2.c
+--- a/webrb/rb_pad2.c	1970-01-01 00:00:00.000000000 +0000
++++ b/webrb/rb_pad2.c	2026-11-14 17:15:24.442073049 +0000
+@@ -0,0 +1,6 @@
++// rb_pad2.c -- (the web build's rollback, src/port/web_rb64.c) whole pages after SDL's statics in the link (CMakeLists.txt
++// puts this archive right after libSDL2.a, both built without LTO), so SDL's statics fill pages of their own that rollback
++// keeps out.
++#include <stdint.h>
++__attribute__((used, aligned(4096))) volatile uint8_t rb_pad2_data[4096] = { 1 };
++__attribute__((used, aligned(4096))) volatile uint8_t rb_pad2_bss[4096];

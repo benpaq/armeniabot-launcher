@@ -3,7 +3,8 @@
 // page in the app's built-in browser. Only Procedural Crystal so far (crystal.js): its Lua game on LÖVE 11.5, the
 // engine it was made for, with the files it plays coming from the bot every start (so the PC and the web always play
 // the same build); and Custom Emerald (creator.js, app build 18), the same engine's Gen 3 side; Gold Guy Drop (drop.js, app build 23); Club Penguin (waddle.js, app build 24), a Flash game, on Ruffle's own desktop
-// program (ruffle.exe, scripts/fetch-ruffle.js) instead of LÖVE. The engine (love.exe
+// program (ruffle.exe, scripts/fetch-ruffle.js) instead of LÖVE; Mario Kart 64 (mk64.js, app build 27): SpaghettiKart as a
+// Windows program, downloaded from the bot. The engine (love.exe
 // and its DLLs, from love2d.org: scripts/fetch-love.js) and the native layer (native/common, shared, plus
 // native/<game>) ship inside the app; nothing of the game itself does, and never a ROM.
 //
@@ -16,6 +17,7 @@ const { createCreator } = require('./creator');
 const { createBoundless } = require('./boundless');
 const { createDrop } = require('./drop');
 const { createWaddle } = require('./waddle');
+const { createMk64 } = require('./mk64');
 
 // where the engine and the native layers are: inside the installed app (resources\native), or the repo's own
 // native\ folder when the app runs from its source (npm start; ARMENIABOT_LOVE for a LÖVE somewhere else)
@@ -64,11 +66,13 @@ function encodeFrame(nativeImage, rgba, width, height) {
   return 'data:image/jpeg;base64,' + img.toJPEG(80).toString('base64');
 }
 
-const PORTS = ['crystal', 'creator', 'boundless', 'drop', 'waddle'];
+const PORTS = ['crystal', 'creator', 'boundless', 'drop', 'waddle', 'mk64'];
 // ports on Ruffle (Flash), not LÖVE
 const ON_RUFFLE = new Set(['waddle']);
 // ports that are plain LÖVE games already and need no native layer of the app's (native/<id>)
 const NO_LAYER = new Set(['drop']);
+// ports whose engine is not LÖVE: their own program, from the bot (Windows only; ARMENIABOT_MK64_ENGINE elsewhere, for tests)
+const OWN_ENGINE = { mk64: () => process.platform === 'win32' || !!process.env.ARMENIABOT_MK64_ENGINE };
 const ROM_FILTER = {
   crystal: { title: 'Pick your Pokémon Crystal ROM', filters: [{ name: 'Pokémon Crystal (.gbc, or a .zip with it)', extensions: ['gbc', 'gb', 'zip'] }] },
   creator: { title: 'Pick your Pokémon Emerald ROM', filters: [{ name: 'Pokémon Emerald (.gba, or a .zip with it)', extensions: ['gba', 'zip'] }] },
@@ -76,7 +80,7 @@ const ROM_FILTER = {
 };
 
 function createNative({ app, net, nativeImage, dialog, shell, roms, server, userAgent, getWindow, send, BrowserWindow, ipcMain, log = console }) {
-  const has = id => PORTS.includes(id) && (ON_RUFFLE.has(id) ? fs.existsSync(ruffleExe(app)) : fs.existsSync(loveExe(app)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
+  const has = id => PORTS.includes(id) && (OWN_ENGINE[id] ? OWN_ENGINE[id]() : ON_RUFFLE.has(id) ? fs.existsSync(ruffleExe(app)) : fs.existsSync(loveExe(app)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
     && fs.existsSync(path.join(nativeRoot(app), 'common', 'native', 'init.lua')))));
   const shims = id => [path.join(nativeRoot(app), 'common'), path.join(nativeRoot(app), id)];
   const dataRoot = path.join(app.getPath('userData'), 'native');
@@ -156,17 +160,33 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       dataDir: path.join(dataRoot, 'waddle'),
       runtime: () => ({ exe: ruffleExe(app), args: [] }),
       emit, log
+    }),
+    // Mario Kart 64 (app build 27): SpaghettiKart as a Windows program (from the bot), and the bot's own MK64 page (the
+    // race room, the netcode, the saves) in a window of the app's that starts it (mk64.js, mk64-preload.js)
+    mk64: createMk64({
+      server, fetch: (url, o) => net.fetch(url, o),
+      dataDir: path.join(dataRoot, 'mk64'),
+      // (ARMENIABOT_MK64_ENGINE: a build somewhere else, e.g. a Linux one while working on the app)
+      runtime: () => (process.env.ARMENIABOT_MK64_ENGINE ? { exe: process.env.ARMENIABOT_MK64_ENGINE, args: [] } : null),
+      roms: { folder: roms.folder },
+      openPage: (url, o) => pageWindow(url, o, { title: 'Mario Kart 64', icon: path.join(__dirname, 'mk64-icon.png'), preload: 'mk64-preload.js', bg: '#16308a', width: 1100, height: 760 }),
+      emit, log
     })
   };
 
   // the Boundless page's window: the bot's page only, no other site, a normal window the player can move
-  function boundlessPage(url, { closed }) {
+  function boundlessPage(url, o) {
+    return pageWindow(url, o, { title: 'Pokémon Boundless', icon: path.join(nativeRoot(app), 'boundless', 'native', 'icon.png'), preload: 'boundless-preload.js', bg: '#0b1018' });
+  }
+  // a game's page in a window of its own (Boundless, Mario Kart 64): closed() when it closes, reloaded() each time
+  // it loads (again)
+  function pageWindow(url, { closed, reloaded }, look) {
     const w = new BrowserWindow({
-      width: 960, height: 640, minWidth: 640, minHeight: 440, title: 'Pokémon Boundless',
-      icon: path.join(nativeRoot(app), 'boundless', 'native', 'icon.png'),
-      backgroundColor: '#0b1018', show: false, autoHideMenuBar: true,
+      width: look.width || 960, height: look.height || 640, minWidth: 640, minHeight: 440, title: look.title,
+      icon: look.icon,
+      backgroundColor: look.bg, show: false, autoHideMenuBar: true,
       webPreferences: {
-        preload: path.join(__dirname, 'boundless-preload.js'),
+        preload: path.join(__dirname, look.preload),
         contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false,
         backgroundThrottling: false, disableDialogs: true
       }
@@ -178,6 +198,7 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     wc.setWindowOpenHandler(({ url: to }) => { if (/^https?:/.test(to)) shell.openExternal(to).catch(() => {}); return { action: 'deny' }; });
     w.once('ready-to-show', () => { if (!w.isDestroyed()) w.show(); });
     w.on('closed', () => closed());
+    if (reloaded) wc.on('did-navigate', () => reloaded());
     w.loadURL(url);
     return {
       send: (ch, ...a) => { if (!w.isDestroyed()) wc.send(ch, ...a); },
@@ -197,6 +218,21 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     for (const ch of ['start', 'go', 'view', 'buttons', 'close']) {
       ipcMain.on(`boundless:${ch}`, (e, ...a) => { if (from(e)) games.boundless.ipc(ch, ...a); });
     }
+    // (only Mario Kart 64's page window is heard on these)
+    const fromMk64 = e => games.mk64.owns(e.sender);
+    for (const ch of ['fs', 'rom']) {
+      ipcMain.on(`mk64:${ch}`, (e, ...a) => { e.returnValue = fromMk64(e) ? games.mk64.ipc(ch, ...a) : (ch === 'fs' ? { error: 'EACCES' } : null); });
+    }
+    for (const ch of ['start', 'answer', 'face', 'page-gone', 'close']) {
+      ipcMain.on(`mk64:${ch}`, (e, ...a) => { if (fromMk64(e)) games.mk64.ipc(ch, ...a); });
+    }
+    // its sign-in: the library's own (what the library hands a game page in its frame)
+    ipcMain.handle('mk64:signin', async e => {
+      if (!fromMk64(e)) return null;
+      const w = getWindow();
+      if (!w || w.isDestroyed()) return null;
+      try { const t = await w.webContents.executeJavaScript('(window.__armeniaLibrary && window.__armeniaLibrary.token && window.__armeniaLibrary.token()) || ""'); return typeof t === 'string' ? t : null; } catch { return null; }
+    });
   }
   return {
     has,
@@ -214,4 +250,4 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
   };
 }
 
-module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, ruffleExe, nativeRoot, PORTS, NO_LAYER, ON_RUFFLE };
+module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, ruffleExe, nativeRoot, PORTS, NO_LAYER, ON_RUFFLE, OWN_ENGINE };

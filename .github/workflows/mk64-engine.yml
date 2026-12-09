@@ -1,0 +1,59 @@
+# Mario Kart 64's Windows program (engines/mk64): SpaghettiKart 1.0.0 with the bot's online patch and exact math, built
+# with MSVC the way SpaghettiKart builds itself. The result is an artifact (Spaghettify.exe + manifest.json) that goes
+# into the bot's games/mk64/mk64/native folder; the app downloads it from there (src/native/mk64.js). Nothing is
+# published here.
+name: MK64 engine
+on:
+  push:
+    paths: ['engines/mk64/**', '.github/workflows/mk64-engine.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 150
+    steps:
+      - name: Keep line endings as they are (the patches need them)
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - name: Get SpaghettiKart 1.0.0 and its submodules at the pinned commits
+        shell: bash
+        run: |
+          set -e
+          . engines/mk64/pins.sh
+          git clone --filter=blob:none https://github.com/HarbourMasters/SpaghettiKart.git sk
+          cd sk
+          git checkout -q "$SPAGHETTIKART"
+          git submodule update --init libultraship torch
+          test "$(git -C libultraship rev-parse HEAD)" = "$LIBULTRASHIP"
+          test "$(git -C torch rev-parse HEAD)" = "$TORCH"
+          git -C libultraship submodule update --init --recursive
+          git -C torch submodule update --init --recursive
+          for p in spaghettikart-web torch-web spaghettikart-rollback spaghettikart-native; do
+            echo "patch $p"
+            patch -p1 --no-backup-if-mismatch < "../engines/mk64/patches/$p.patch"
+          done
+      - name: Build (MSVC, Release)
+        shell: bash
+        run: |
+          cd sk
+          cmake -S . -B build/x64 -G "Visual Studio 17 2022" -T v143 -A x64 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/x64 --config Release --parallel 4
+      - name: Collect the program
+        shell: bash
+        run: |
+          set -e
+          mkdir out
+          ls -la sk/build/x64/Release
+          cp sk/build/x64/Release/Spaghettify.exe out/
+          for f in sk/build/x64/Release/*.dll; do [ -e "$f" ] && cp "$f" out/ || true; done
+          . engines/mk64/pins.sh
+          node engines/mk64/manifest.js out "$ENGINE_VERSION" "$ENGINE_BUILD"
+      - name: Smoke test (it starts and says hello on the app's line)
+        run: node engines/mk64/smoke.js out/Spaghettify.exe 90
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mk64-engine-windows
+          path: out
+          retention-days: 30
