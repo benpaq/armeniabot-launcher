@@ -107,6 +107,17 @@
       {
         "from": "native/mk64",
         "to": "native/mk64"
+      },
+      {
+        "from": "native/kh/bin",
+        "to": "native/kh/bin",
+        "filter": [
+          "*.exe",
+          "*.dll",
+          "LICENSE*",
+          "THIRD_PARTY_NOTICES.md",
+          "default_settings.ini"
+        ]
       }
     ]
   },

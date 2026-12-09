@@ -1,6 +1,11 @@
 {
   "about": "What each build of the app brought, in plain words. Shown once after an update (changelog.js): every build newer than the one this PC had. Add the next build's entry here with its changes.",
   "builds": {
+    "34": [
+      "Kingdom Hearts 358/2 Days is a native PORT now: a mission starts the game as a real PC program, in a window of its own, made from the same port as the web version. You still play in the same mission room as everyone on Discord and the web.",
+      "Your cartridge is set up on this PC once, the first time you play. Press Esc in the game's window for its own settings (controls, picture, sound): they are kept on the bot and follow you to any PC.",
+      "Want the browser version back? Kingdom Hearts's Settings has \"PC app: play in the built-in browser\"."
+    ],
     "33": [
       "Mario Kart 64 is a native PORT now: PLAY opens the race room in a window of its own, and the race itself runs as SpaghettiKart built for Windows, not in a browser.",
       "PC racers and Discord or web racers race together in the same room, as before. The first time, the app downloads the PC version from the bot.",

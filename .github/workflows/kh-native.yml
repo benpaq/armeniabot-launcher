@@ -1,0 +1,80 @@
+# Kingdom Hearts 358/2 Days's native program for the PC app (khdays-native.exe): khdays-port (the native Windows
+# port of the game's decompilation, github.com/Yokimitsuro/khdays-port) at its release, with the app's changes
+# (native/kh-src: the room's network through the app, the pilot that takes everyone into the mission, the
+# achievements' mission ends). It is built from source here; nothing of the game is in it (each player's own
+# cartridge is read on their PC). The result is this run's artifact "khdays-native"; build.yml runs this workflow
+# too (workflow_call) and puts it in the app. The program is kept in GitHub's cache by the hash of native/kh-src,
+# so it is only compiled again when the app's changes or the upstream release change.
+name: KH 358/2 Days native program
+on:
+  # (branches: main builds it through build.yml)
+  push:
+    branches-ignore: [main]
+    paths: ['native/kh-src/**', '.github/workflows/kh-native.yml']
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Built before?
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: out
+          key: khdays-native-${{ hashFiles('native/kh-src/**') }}
+      - uses: actions/setup-python@v5
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          python-version: '3.12'
+      - name: Get khdays-port and the decompilation
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          TAG=$(node -p "require('./native/kh-src/upstream.json').tag")
+          git clone --depth 1 --branch "$TAG" --recurse-submodules --shallow-submodules https://github.com/Yokimitsuro/khdays-port.git kh
+          git -C kh log -1 --format=%H
+          git -C kh/external/khdays-decomp log -1 --format=%H
+      - name: The app's changes
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: node native/kh-src/apply.js kh
+      - name: Python's pycparser (for prepare.py)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: python -m pip install "pycparser==3.0"
+      # prepare.py (about 40 minutes) depends only on the release: kept apart, so a change to the app's own files
+      # only compiles again
+      - name: Prepared before?
+        if: steps.cache.outputs.cache-hit != 'true'
+        id: gen
+        uses: actions/cache/restore@v4
+        with:
+          path: kh/build/port/gen-x64
+          key: khdays-gen-${{ hashFiles('native/kh-src/upstream.json') }}-pycparser3.0
+      - name: Prepare the decompilation
+        if: steps.cache.outputs.cache-hit != 'true' && steps.gen.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          python kh/port/tools/prepare.py --out kh/build/port/gen-x64
+          echo ok > kh/build/port/gen-x64/.armeniabot-prepared
+      - name: Keep the prepared decompilation
+        if: steps.cache.outputs.cache-hit != 'true' && steps.gen.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: kh/build/port/gen-x64
+          key: khdays-gen-${{ hashFiles('native/kh-src/upstream.json') }}-pycparser3.0
+      - name: Build (Release)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: python kh\port\build.py --config Release
+      - name: Collect
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: node native/kh-src/collect.js kh out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: khdays-native
+          path: out/

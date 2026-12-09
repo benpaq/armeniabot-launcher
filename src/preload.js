@@ -23,6 +23,11 @@ if (info && location.origin === info.server) {
     const copy = JSON.parse(JSON.stringify(ev || {}));
     for (const fn of gameListeners) { try { fn(copy); } catch { /* the page's own */ } }
   });
+  // (build 34) Kingdom Hearts's PC version: what it says, for its page
+  const khListeners = new Set();
+  ipcRenderer.on('native:kh', (e, ev) => {
+    for (const fn of khListeners) { try { fn(ev); } catch { /* the page's own */ } }
+  });
   // (build 21) the tray menu's asks: { cmd: 'play', id } | { cmd: 'settings' }; kept until the page listens
   const cmdQueue = info.command ? [info.command] : [];
   let cmdListener = null;
@@ -74,6 +79,34 @@ if (info && location.origin === info.server) {
       toast: (id, kind, title, text) => ipcRenderer.invoke('native:game', 'toast', String(id), String(kind || ''), String(title || ''), String(text || '')),
       log: id => ipcRenderer.invoke('native:game', 'log', String(id)),
       on: fn => { if (typeof fn === 'function') gameListeners.add(fn); }
+    },
+    // Kingdom Hearts 358/2 Days's PC version (build 34, native/kh.js), for its page in the library's frame
+    // (parent.armeniaNative.kh): available() whether it plays here; has(sha) its cartridge laid out already;
+    // rom(sha, size, part(at, len) -> Uint8Array) lays it out; start(env, { settings }) starts the game (settings: the
+    // port's settings.ini from the bot); net(bytes) a datagram from
+    // the room; mission(n) the room's next one; stop(); log() shows its log file; on(fn) hears { t: 'out', data } (a
+    // datagram for the room), log, line, game-pilot { state }, game-mend { r, n }, ended { why, code }
+    kh: {
+      available: () => ipcRenderer.invoke('native:kh', 'available'),
+      has: sha => ipcRenderer.invoke('native:kh', 'has', String(sha)),
+      rom: async (sha, size, part) => {
+        const PART = 8 * 1024 * 1024;
+        const r = await ipcRenderer.invoke('native:kh', 'rom-begin', String(sha), Number(size));
+        if (!r || r.error) return r;
+        for (let at = 0; at < size; at += PART) {
+          const bytes = await part(at, Math.min(PART, size - at));
+          const p = await ipcRenderer.invoke('native:kh', 'rom-part', at, new Uint8Array(bytes));
+          if (!p || p.error) return p;
+        }
+        return ipcRenderer.invoke('native:kh', 'rom-end');
+      },
+      start: (env, extra) => ipcRenderer.invoke('native:kh', 'start', JSON.parse(JSON.stringify(env || {})), JSON.parse(JSON.stringify(extra || {}))),
+      net: bytes => ipcRenderer.send('native:kh-net', new Uint8Array(bytes)),
+      mission: n => ipcRenderer.send('native:kh-mission', Number(n) | 0),
+      stop: () => ipcRenderer.invoke('native:kh', 'stop'),
+      log: () => ipcRenderer.invoke('native:kh', 'log'),
+      on: fn => { if (typeof fn === 'function') { khListeners.clear(); khListeners.add(fn); } },   // (one KH page at a time: a reloaded page's takes over)
+      off: fn => khListeners.delete(fn)
     },
     // the tray menu (build 21, setting trayOnClose): fn({ cmd: 'play', id }) opens that game, fn({ cmd: 'settings' })
     // the SETTINGS box; asks made before the page was ready come once it listens
