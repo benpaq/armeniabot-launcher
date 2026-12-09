@@ -189,6 +189,13 @@ function createPacks({ dir, net, bundled, catalogUrl, log = console, onChange = 
     return state(id);
   }
 
+  // (build 22) a game whose packs.json entry is still a downloadable pack (a game that became "online" later, like
+  // Kart DD, may still have an old pack on this PC: it isn't used any more, the bot's files are)
+  const packGame = id => { const g = catalog[id]; return !!(g && !g.builtin && !g.online && g.prefix); };
+  // whether the window needs the app to serve any files at all (main.js serve(): only then does it step in between the
+  // page and the bot)
+  function serving() { return Object.entries(installed).some(([id, have]) => have && have.prefix && packGame(id)); }
+
   // The file on this PC for a path the window asked for, or null (then it comes from the bot).
   // Pages (.html) always come from the bot, so the bot's own scripts in them stay current.
   function fileFor(pathname) {
@@ -196,7 +203,7 @@ function createPacks({ dir, net, bundled, catalogUrl, log = console, onChange = 
     try { p = decodeURIComponent(pathname); } catch { return null; }
     if (/\.html?$/i.test(p) || p.endsWith('/')) return null;
     for (const [id, have] of Object.entries(installed)) {
-      if (!have || !have.prefix || !p.startsWith(have.prefix)) continue;   // online games have no files here
+      if (!have || !have.prefix || !p.startsWith(have.prefix) || !packGame(id)) continue;   // online games have no files here
       const rel = safeRel(p.slice(have.prefix.length));
       if (!rel) return null;
       const full = path.join(root, id, String(have.version), rel);
@@ -206,7 +213,7 @@ function createPacks({ dir, net, bundled, catalogUrl, log = console, onChange = 
     return null;
   }
 
-  return { refresh, state, all, install, uninstall, fileFor, has: id => !!catalog[id], catalog: () => catalog };
+  return { refresh, state, all, install, uninstall, fileFor, serving, has: id => !!catalog[id], catalog: () => catalog };
 }
 
 module.exports = { createPacks, cleanCatalog, safeRel };

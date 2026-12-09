@@ -8,7 +8,7 @@
 // (packs.json, packs.js); the page (web/main.js on the bot) shows "Not available yet" on the rest, and INSTALL /
 // UNINSTALL on the ones that are (a game's own files then come from this PC: serve()). The player's ROMs go in
 // Documents\armeniabot Activities\ROMs (local.js), where the games can read them.
-const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, net, powerMonitor, protocol, session, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { SERVER, RELEASES_REPO, SETUP_FILE, SIGN_IN_HOSTS, CATALOG_URL, ROM_FOLDER_NAME } = require('./config');
@@ -23,6 +23,7 @@ const { tidyDesktop } = require('./shortcut');
 const { createNative } = require('./native/host');
 const { createRecent } = require('./recent');
 const { createTray } = require('./tray');
+const { createAppLog, createWatch } = require('./applog');
 
 const BUILD = (() => { try { return Number(require('./build.json').build) || 0; } catch { return 0; } })();
 const PORTED = (() => { try { return require('./ported.json'); } catch { return { games: {} }; } })();
@@ -37,6 +38,8 @@ let packs = null, roms = null, settings = null, presence = null, native = null, 
 // (build 21) a tray menu's ask for the library page, given to it once it's loaded (native:info / native:command)
 let pendingCmd = null;
 let quitting = false, hiddenForGame = false;
+// (build 22) app.log: what the library window did, for when it shows nothing (applog.js)
+let alog = { write() {} };
 
 // The browser's name, as a plain Chrome's (Discord's sign-in page treats unknown browsers worse)
 app.userAgentFallback = app.userAgentFallback.replace(/ Electron\/\S+/, '').replace(/ armeniabot\S*\/\S+/gi, '');
@@ -125,7 +128,34 @@ function createWindow() {
     if (!isMain || code === -3) return;                 // -3: a page that went somewhere else first
     if (isServer(url) || isSignIn(url)) offline(`${desc} (${code})`);
   });
-  wc.on('render-process-gone', (e, d) => { if (d.reason !== 'clean-exit') offline(`The page stopped (${d.reason}).`); });
+  wc.on('render-process-gone', (e, d) => {
+    watch.clear();
+    alog.write('[window] page gone:', d.reason, String(d.exitCode));
+    if (d.reason !== 'clean-exit') offline(`The page stopped (${d.reason}).`);
+  });
+  // (build 22) benpaq 2026-12-08: "sometimes the launcher loads up with nothing and games don't load at all". A window
+  // whose page never got as far as showing anything, or stopped answering, used to stay blank for good: now the app
+  // notices (30 s to load, 12 s not answering), says so and tries again by itself (offline.html), and writes app.log.
+  const watch = createWatch({ stuck: why => {
+    if (wc.isDestroyed()) return;
+    alog.write('[window] stuck:', why, wc.getURL());
+    if (/answering/.test(why)) { try { wc.forcefullyCrashRenderer(); } catch { offline(why); } return; }   // (gone -> offline())
+    try { wc.stop(); } catch { /* fine */ }
+    offline(why);
+  } });
+  let navAt = 0;
+  wc.on('did-start-navigation', (e, url0, inPlace0, isMain0) => {
+    const url = e.url || url0, main = e.isMainFrame !== undefined ? e.isMainFrame : isMain0;
+    const same = e.isSameDocument !== undefined ? e.isSameDocument : inPlace0;
+    if (!main || same) return;
+    navAt = Date.now();
+    if (isServer(url) || isSignIn(url)) { alog.write('[window] loading', String(url).split('?')[0]); watch.start(); }
+    else watch.shown();
+  });
+  wc.on('dom-ready', () => { watch.shown(); alog.write('[window] shown after', `${Date.now() - navAt} ms`); });
+  wc.on('did-fail-load', (e, code, desc, url, isMain) => { if (isMain && code !== -3) alog.write('[window] failed:', desc, String(code), String(url).split('?')[0]); });
+  win.on('unresponsive', () => { alog.write('[window] not answering'); watch.hung(); });
+  win.on('responsive', () => { alog.write('[window] answering again'); watch.answered(); });
   // keys of the app's own: F11 or Alt+Enter full screen, Ctrl+Shift+R reload, Ctrl+Shift+I the page's tools, Ctrl +/-/0 zoom
   // (they work in a game too: the window sees them before the page does)
   wc.on('before-input-event', (e, input) => {
@@ -147,8 +177,17 @@ function createWindow() {
 }
 
 // ---- an installed game's files come from this PC; everything else (the library, the bot's API, .html pages) from the bot
+// (build 22) Only while a downloaded game pack is on this PC: then the app steps in between the window and the bot for
+// every request. With none (every game today plays from the bot or is a native port) the window talks to the bot
+// itself, as a browser does, so nothing of the app's can hold up a page.
+let serving = false;
 function serve() {
   const scheme = new URL(SERVER).protocol.slice(0, -1);
+  const want = !!(packs && packs.serving());
+  if (want === serving) return;
+  serving = want;
+  alog.write('[serve]', want ? 'game packs come from this PC' : 'everything comes from the bot');
+  if (!want) { try { protocol.unhandle(scheme); } catch { /* wasn't */ } return; }
   protocol.handle(scheme, req => {
     try {
       const u = new URL(req.url);
@@ -262,9 +301,45 @@ function showLibrary(cmd) {
   if (!win || win.isDestroyed()) { createWindow(); return; }      // (the new page asks for pendingCmd itself)
   hiddenForGame = false;
   if (win.isMinimized()) win.restore();
-  if (!win.isVisible()) win.show();
+  const wasHidden = !win.isVisible();
+  if (wasHidden) win.show();
   win.focus();
+  if (wasHidden) probe('shown again');
   if (pendingCmd && !win.webContents.isLoading()) { win.webContents.send('native:command', pendingCmd); pendingCmd = null; }
+}
+// (build 22) the page of a window that comes back (from the tray, after the PC slept) gets asked something small; no
+// answer in 8 s and it's started again. And it's redrawn, for a graphics process that went away meanwhile.
+function probe(why) {
+  if (!win || win.isDestroyed()) return;
+  const wc = win.webContents;
+  try { wc.invalidate(); } catch { /* fine */ }
+  if (wc.isLoading() || wc.isCrashed()) return;          // (the load watch or render-process-gone has it)
+  let answered = false;
+  wc.executeJavaScript('document.readyState', true).then(() => { answered = true; }, () => { answered = true; });
+  setTimeout(() => {
+    if (answered || wc.isDestroyed()) return;
+    alog.write('[window] no answer when', why, '- starting the page again');
+    try { wc.forcefullyCrashRenderer(); } catch { /* fine */ }
+  }, 8000);
+}
+// (build 22) things around the window: the graphics process going away (a blank window, the page itself fine), the PC
+// sleeping, and the app itself being too busy to draw (each written to app.log)
+function watchApp() {
+  app.on('child-process-gone', (e, d) => {
+    alog.write('[app] process gone:', d.type, d.reason, String(d.exitCode), d.name || '');
+    if (d.type === 'GPU' && d.reason !== 'clean-exit' && win && !win.isDestroyed()) {
+      setTimeout(() => { if (win && !win.isDestroyed() && win.isVisible()) { alog.write('[window] redrawn after the graphics process went'); win.webContents.reload(); } }, 1500);
+    }
+  });
+  powerMonitor.on('suspend', () => alog.write('[app] PC going to sleep'));
+  powerMonitor.on('resume', () => { alog.write('[app] PC awake'); setTimeout(() => { if (win && !win.isDestroyed() && win.isVisible()) probe('the PC woke up'); }, 3000); });
+  let tick = Date.now();
+  const t = setInterval(() => {
+    const late = Date.now() - tick - 1000;
+    tick = Date.now();
+    if (late > 3000) alog.write('[app] was busy (or asleep) for', `${Math.round(late / 1000)} s`);
+  }, 1000);
+  if (t.unref) t.unref();
 }
 let trayTold = false;
 function toTray() {
@@ -286,6 +361,10 @@ function trayAct(what, id) {
 }
 
 app.whenReady().then(() => {
+  alog = createAppLog(app.getPath('userData'));
+  const gpu = app.getGPUFeatureStatus() || {};
+  alog.write('[app] start, build', String(BUILD), 'Electron', process.versions.electron, 'graphics', gpu.gpu_compositing || '?', 'webgl', gpu.webgl || '?');
+  watchApp();
   settings = createSettings(app.getPath('userData'), all => {
     if (win && !win.isDestroyed()) win.webContents.send('native:settings', all);
     if (presence) presence.refresh();
@@ -309,7 +388,7 @@ app.whenReady().then(() => {
   const plogger = { info: (...a) => pwrite(...a), warn: (...a) => { const t = a.join(' '); if (t !== plast) { plast = t; pwrite(...a); } } };
   presence = createPresence({ getClientId: clientId, enabled: () => !!settings.get('richPresence'), server: SERVER_ORIGIN, log: plogger });
   presence.start();
-  packs = createPacks({ dir: app.getPath('userData'), net, bundled: PORTED, catalogUrl: CATALOG_URL, onChange: sendGames,
+  packs = createPacks({ dir: app.getPath('userData'), net, bundled: PORTED, catalogUrl: CATALOG_URL, onChange: () => { serve(); sendGames(); },
     // a native port runs instead of the browser version, unless packs.json switches it off ("native": false) or the
     // player picked the browser version in SETTINGS (crystalBrowser)
     native: (id, g) => native.has(id) && !(g && g.nativeOff) && !settings.get(`${id}Browser`) });
