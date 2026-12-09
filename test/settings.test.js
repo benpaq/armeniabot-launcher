@@ -15,7 +15,7 @@ test('settings: defaults, kept between runs, only known keys of the right type',
   s.set('showUnported', false);
   s.set('desktopShortcut', 'no');          // wrong type: ignored
   s.set('somethingElse', true);            // unknown: ignored
-  assert.deepStrictEqual(s.all(), { showUnported: false, desktopShortcut: true, richPresence: true, crystalBrowser: false, creatorBrowser: false, boundlessBrowser: false, trayOnClose: false });
+  assert.deepStrictEqual(s.all(), { showUnported: false, desktopShortcut: true, richPresence: true, crystalBrowser: false, creatorBrowser: false, boundlessBrowser: false, fusionBrowser: false, trayOnClose: false });
   assert.strictEqual(seen.length, 1);
   const again = createSettings(dir);
   assert.strictEqual(again.get('showUnported'), false);

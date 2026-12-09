@@ -2,7 +2,8 @@
 // The native ports in the app (2026-12-06): games that run as a Windows program of their own instead of their web
 // page in the app's built-in browser. Only Procedural Crystal so far (crystal.js): its Lua game on LÖVE 11.5, the
 // engine it was made for, with the files it plays coming from the bot every start (so the PC and the web always play
-// the same build); and Custom Emerald (creator.js, app build 18), the same engine's Gen 3 side; Gold Guy Drop (drop.js, app build 23). The engine (love.exe
+// the same build); and Custom Emerald (creator.js, app build 18), the same engine's Gen 3 side; Gold Guy Drop (drop.js, app build 23);
+// Pokémon Infinite Fusion (fusion.js, app build 24), which is a Windows game already: its own Game.exe. The engine (love.exe
 // and its DLLs, from love2d.org: scripts/fetch-love.js) and the native layer (native/common, shared, plus
 // native/<game>) ship inside the app; nothing of the game itself does, and never a ROM.
 //
@@ -14,6 +15,7 @@ const { createCrystal } = require('./crystal');
 const { createCreator } = require('./creator');
 const { createBoundless } = require('./boundless');
 const { createDrop } = require('./drop');
+const { createFusion } = require('./fusion');
 
 // where the engine and the native layers are: inside the installed app (resources\native), or the repo's own
 // native\ folder when the app runs from its source (npm start; ARMENIABOT_LOVE for a LÖVE somewhere else)
@@ -56,9 +58,20 @@ function encodeFrame(nativeImage, rgba, width, height) {
   return 'data:image/jpeg;base64,' + img.toJPEG(80).toString('base64');
 }
 
-const PORTS = ['crystal', 'creator', 'boundless', 'drop'];
+const PORTS = ['crystal', 'creator', 'boundless', 'drop', 'fusion'];
 // ports that are plain LÖVE games already and need no native layer of the app's (native/<id>)
 const NO_LAYER = new Set(['drop']);
+// ports that run their game's own Windows engine, not LÖVE (Infinite Fusion: Game.exe, downloaded with the game)
+const OWN_ENGINE = new Set(['fusion']);
+// Infinite Fusion's engine: the game's own Game.exe (Windows); elsewhere only for tests (ARMENIABOT_FUSION_RUNNER=wine)
+function fusionRuntime(gameDir) {
+  const runner = process.env.ARMENIABOT_FUSION_RUNNER;
+  if (process.platform !== 'win32' && runner) {
+    const appdata = process.env.ARMENIABOT_FUSION_APPDATA;
+    return { exe: runner, args: ['Game.exe'], saveDir: appdata ? (org, app) => path.join(appdata, org, app) : null };
+  }
+  return { exe: path.join(gameDir, 'Game.exe'), args: [] };
+}
 const ROM_FILTER = {
   crystal: { title: 'Pick your Pokémon Crystal ROM', filters: [{ name: 'Pokémon Crystal (.gbc, or a .zip with it)', extensions: ['gbc', 'gb', 'zip'] }] },
   creator: { title: 'Pick your Pokémon Emerald ROM', filters: [{ name: 'Pokémon Emerald (.gba, or a .zip with it)', extensions: ['gba', 'zip'] }] },
@@ -66,8 +79,8 @@ const ROM_FILTER = {
 };
 
 function createNative({ app, net, nativeImage, dialog, shell, roms, server, userAgent, getWindow, send, BrowserWindow, ipcMain, log = console }) {
-  const has = id => PORTS.includes(id) && fs.existsSync(loveExe(app)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
-    && fs.existsSync(path.join(nativeRoot(app), 'common', 'native', 'init.lua'))));
+  const has = id => PORTS.includes(id) && (OWN_ENGINE.has(id) ? (process.platform === 'win32' || !!process.env.ARMENIABOT_FUSION_RUNNER) : fs.existsSync(loveExe(app)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
+    && fs.existsSync(path.join(nativeRoot(app), 'common', 'native', 'init.lua')))));
   const shims = id => [path.join(nativeRoot(app), 'common'), path.join(nativeRoot(app), id)];
   const dataRoot = path.join(app.getPath('userData'), 'native');
   // what happened, for the library page; the library's window comes forward when the game hands back to it
@@ -138,17 +151,36 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       runtime: () => ({ exe: loveExe(app), args: [] }),
       saveRoot: () => path.join(app.getPath('appData'), process.platform === 'win32' || process.platform === 'darwin' ? 'LOVE' : 'love'),
       emit, log
+    }),
+    // Pokémon Infinite Fusion (app build 24): the real Windows game (Game.exe) with the game's files from its own
+    // GitHub, and the bot's own Infinite Fusion page (save slots, co-op, the saves on the bot) in a window beside it
+    // (fusion.js, fusion-preload.js)
+    fusion: createFusion({
+      server, fetch: (url, o) => net.fetch(url, o),
+      dataDir: path.join(dataRoot, 'fusion'),
+      appData: app.getPath('appData'),
+      runtime: gameDir => fusionRuntime(gameDir),
+      openPage: (url, o) => pageWindow(url, { ...o, title: 'Pokémon Infinite Fusion', preload: 'fusion-preload.js', icon: path.join(nativeRoot(app), 'fusion', 'icon.png'), bg: '#0d0f1a' }),
+      pickFolder: async () => {
+        const r = await dialog.showOpenDialog(getWindow() || undefined, { title: 'Pick your Infinite Fusion folder (the one with Game.exe)', properties: ['openDirectory'] });
+        return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+      },
+      emit, log
     })
   };
 
   // the Boundless page's window: the bot's page only, no other site, a normal window the player can move
-  function boundlessPage(url, { closed }) {
+  function boundlessPage(url, o) {
+    return pageWindow(url, { ...o, title: 'Pokémon Boundless', preload: 'boundless-preload.js', icon: path.join(nativeRoot(app), 'boundless', 'native', 'icon.png'), bg: '#0b1018' });
+  }
+  // a game page's window (Boundless, Infinite Fusion): the bot's page only, with its own preload
+  function pageWindow(url, { closed, title, preload, icon, bg }) {
     const w = new BrowserWindow({
-      width: 960, height: 640, minWidth: 640, minHeight: 440, title: 'Pokémon Boundless',
-      icon: path.join(nativeRoot(app), 'boundless', 'native', 'icon.png'),
-      backgroundColor: '#0b1018', show: false, autoHideMenuBar: true,
+      width: 960, height: 640, minWidth: 640, minHeight: 440, title,
+      icon: fs.existsSync(icon) ? icon : undefined,
+      backgroundColor: bg, show: false, autoHideMenuBar: true,
       webPreferences: {
-        preload: path.join(__dirname, 'boundless-preload.js'),
+        preload: path.join(__dirname, preload),
         contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false,
         backgroundThrottling: false, disableDialogs: true
       }
@@ -180,6 +212,19 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       ipcMain.on(`boundless:${ch}`, (e, ...a) => { if (from(e)) games.boundless.ipc(ch, ...a); });
     }
   }
+  if (ipcMain) {
+    // (only Infinite Fusion's page window is heard on these)
+    const from = e => games.fusion.owns(e.sender);
+    for (const ch of ['prepare', 'in', 'pile', 'page-status', 'close']) {
+      ipcMain.on(`fusion:${ch}`, (e, ...a) => { if (from(e)) games.fusion.ipc(ch, ...a); });
+    }
+    for (const ch of ['copy-from', 'start']) {
+      ipcMain.handle(`fusion:${ch}`, async (e, ...a) => {
+        if (!from(e)) return { error: 'Not this window.' };
+        try { return await games.fusion.ipc(ch, ...a); } catch (err) { throw new Error(err.message || String(err)); }
+      });
+    }
+  }
   return {
     has,
     async launch(id, o) {
@@ -196,4 +241,4 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
   };
 }
 
-module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, nativeRoot, PORTS, NO_LAYER };
+module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, nativeRoot, fusionRuntime, PORTS, NO_LAYER, OWN_ENGINE };
