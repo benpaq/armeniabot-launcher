@@ -39,7 +39,7 @@ jobs:
           # (Mesa's opengl32.dll beside Game.exe: Windows takes the one in the program's folder first)
           $game = "$env:FUSION_WORK\native\fusion\game"
           New-Item -ItemType Directory -Force $game | Out-Null
-          Copy-Item mesa\x64\*.dll $game
+          Copy-Item mesa\x64\opengl32.dll, mesa\x64\libgallium_wgl.dll $game
           node test/fusion-win/run.js
       - name: The save folder
         if: always()
