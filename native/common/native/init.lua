@@ -62,6 +62,12 @@ function N.afterConf()
     t.window.title = N.title
     if love.filesystem.getInfo("native/icon.png") then t.window.icon = "native/icon.png" end
     t.window.width, t.window.height = GAME.width or 960, GAME.height or 864   -- (the game scales to any size)
+    -- (a game that opens behind a lobby of the app's: made off screen, hidden on its first frame, and put in the middle
+    -- of the screen the first time it shows; GAME.startHidden)
+    if GAME.startHidden and getenv("ARMENIABOT_BRIDGE_PORT") then
+      t.window.x, t.window.y = -30000, -30000
+      N.hidden, N.offScreen = true, true
+    end
   end
   -- the web conf wraps require (its module patches run on every require); this goes round it, once more
   -- (and a game's own native.game may look at a module once it has loaded: GAME.loaded(name, module))
@@ -230,8 +236,30 @@ local function watchCallbacks()
 end
 
 -- every frame (love.event.pump): the app's messages in, ours out, the overlay's clock
+local shownHidden = nil
+local function applyHidden()
+  if not (love.window and love.window.isOpen and love.window.isOpen()) then return end
+  local want = N.hidden and true or false
+  if shownHidden == want then return end
+  shownHidden = want
+  local sdl = require("native.sdl")
+  if want then sdl.hide() return end
+  if N.offScreen then
+    N.offScreen = false
+    pcall(function()
+      local _, _, display = love.window.getPosition()
+      local dw, dh = love.window.getDesktopDimensions(display)
+      local w, h = love.window.getMode()
+      love.window.setPosition(math.max(0, math.floor((dw - w) / 2)), math.max(0, math.floor((dh - h) / 2)), display)
+    end)
+  end
+  sdl.show()
+  pcall(love.window.restore)
+  sdl.raise()
+end
 function N.frame()
   N.hook()
+  applyHidden()
   watchCallbacks()
   Bridge.pump()
   Overlay().update()
@@ -239,6 +267,10 @@ end
 
 -- the window: to the front (Poképile closed, the app's PLAY while it runs) or out of the way (START > LIBRARY)
 function N.window(how)
+  -- hide: out of sight, no taskbar button (Pokémon Boundless while its lobby is up); front shows it again (kept until
+  -- the window is there, and put right every frame)
+  if how == "hide" then N.hidden = true; applyHidden(); return end
+  if N.hidden then N.hidden = false; applyHidden(); return end
   if not love.window then return end
   if how == "min" then pcall(love.window.minimize); return end
   pcall(love.window.restore)

@@ -242,7 +242,7 @@ function createBoundless(opts) {
       if (!page || page.isDestroyed()) return;
       if (v === 'game') { page.hide(); say('F', 'front'); return; }
       page.show(v === 'card');
-      if (v === 'page' && S.conn) say('F', 'min');
+      if (v === 'page' && S.conn) say('F', 'hide');
     }
 
     // ---- the start (every page load)
@@ -331,7 +331,7 @@ function createBoundless(opts) {
     function connected() {
       S.waitingGo = true;
       gameLog('[line] the game is in');
-      if (S.view !== 'game') say('F', 'min');
+      say('F', S.view === 'game' ? 'front' : 'hide');   // (build 36: the lobby first, then the game)
       if (S.goWanted) sendGo();
     }
     function sendGo() {
