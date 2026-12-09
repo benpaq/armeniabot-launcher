@@ -9,6 +9,8 @@
 // What the game's page (drop/index.html) does, this file does, with the same addresses on the bot:
 //   - the save folder (%APPDATA%\LOVE\armeniabot-drop-<id>) is the cloud save: GET api/save before the start (the
 //     newer one wins: the bot's `at` against the one this PC last had), POST api/save when it changes and at the end
+//   - the music (api/music: the bot's games/drop/drop/music/ folder) is listed in ggd_music.json; the game asks for one
+//     track at a time ({type:'track', id}) and gets it as ggd_music/<n>.<ext> + ggd_track.json {id, file}
 //   - the custom sounds (api/sounds: neegy, first) go into the save folder as ggd_sounds/<name>.<ext>
 //   - what the game says (lines "GGD:{json}" over the bridge): score -> api/score, then the leaderboard (api/board)
 //     into ggd_board.json for the game's LEADERBOARD screen; a new #1 -> ggd_cmd.json {do:'first'} (the game plays
@@ -23,7 +25,7 @@ const { frame, reader } = require('./crystal');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // files of the save folder that are the app's own, never part of the cloud save (the page skips the same)
-const NOT_SAVED = /^(ggd_board\.json|ggd_cmd\.json|ggd_sounds\/|__temp)/;
+const NOT_SAVED = /^(ggd_board\.json|ggd_cmd\.json|ggd_env\.json|ggd_size\.json|ggd_music\.json|ggd_track\.json|ggd_music\/|ggd_sounds\/|__temp)/;
 const SAVE_FILE_MAX = 2 * 1024 * 1024;
 const SAVE_PATH = /^[\w .()+-]+(\/[\w .()+-]+)*$/;
 
@@ -174,6 +176,43 @@ function createDrop(opts) {
       } catch (err) { gameLog(`[sounds] ${err.message}`); return; }
       try { for (const n of fs.readdirSync(dir)) if (!keep.has(n)) fs.rmSync(path.join(dir, n), { force: true }); } catch { /* none */ }
     }
+    // music: the list now, each track when the game asks for it (it keeps the last 3 files: the one playing stays)
+    const music = new Map();
+    let musicN = 0;
+    const musicKept = [];
+    async function getMusic() {
+      const dir = path.join(saveDir, 'ggd_music');
+      try { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(path.join(saveDir, 'ggd_track.json'), { force: true }); } catch { /* none */ }
+      const out = [];
+      try {
+        const r = await withTimeout(fetch(api('music'), { cache: 'no-store' }), 15000);
+        const j = r.ok ? await r.json() : { tracks: [] };
+        for (const t of (j.tracks || [])) {
+          if (!t || typeof t.id !== 'string' || typeof t.file !== 'string' || !/^music\/[^/]+\.(mp3|ogg|wav|flac)$/i.test(t.file)) continue;
+          music.set(t.id, t);
+          out.push({ id: t.id, title: String(t.title || t.id) });
+        }
+      } catch (err) { gameLog(`[music] ${err.message}`); }
+      writeIn('ggd_music.json', JSON.stringify({ tracks: out }));
+    }
+    async function giveTrack(id) {
+      const t = music.get(String(id));
+      try {
+        if (!t) throw new Error('no such track');
+        const r = await withTimeout(fetch(`${base}${t.file}?v=${encodeURIComponent(t.v || '')}`), 60000);
+        if (!r.ok) throw new Error(`the bot said ${r.status}`);
+        const ext = /\.(mp3|ogg|wav|flac)$/i.exec(t.file)[1].toLowerCase();
+        const name = `ggd_music/${++musicN}.${ext}`;
+        writeIn(name, Buffer.from(await r.arrayBuffer()));
+        musicKept.push(name);
+        while (musicKept.length > 3) { try { fs.rmSync(path.join(saveDir, musicKept.shift()), { force: true }); } catch { /* gone */ } }
+        writeIn('ggd_track.json', JSON.stringify({ id: t.id, file: name }));
+      } catch (err) {
+        gameLog(`[music] ${id}: ${err.message}`);
+        writeIn('ggd_track.json', JSON.stringify({ id: String(id), file: '', error: true }));
+      }
+    }
+
     let cmdN = 0;
     const tellGame = c => writeIn('ggd_cmd.json', JSON.stringify({ ...c, n: `${++cmdN}-${Date.now()}` }));
     async function board() {
@@ -196,7 +235,7 @@ function createDrop(opts) {
     S.start = async () => {
       state('starting', { note: 'Getting the game files from the bot…' });
       fs.mkdirSync(saveDir, { recursive: true });
-      const before = Promise.all([pullSave(), getSounds()]);
+      const before = Promise.all([pullSave(), getSounds(), getMusic()]);
       let lastNote = '';
       const prep = await prepareGame({ base, fetch, cacheDir: dataDir, shimDir: [], log,
         progress: p => {
@@ -271,6 +310,7 @@ function createDrop(opts) {
       if (!d || typeof d !== 'object') return;
       if (d.type === 'score') score(d);
       else if (d.type === 'board') board();
+      else if (d.type === 'track') giveTrack(d.id);
       else if (d.type === 'back') { S.backed = true; emit({ type: 'library', game: GAME }); }
       else if (d.type === 'hello') gameLog(`[game] hello, saves in ${d.save || '?'}`);
     }

@@ -43,6 +43,8 @@ test('native Gold Guy Drop: files, cloud save, sounds, score, #1, leaderboard, b
     if (p === 'api/save') { posted.saves.push(JSON.parse(await body(req))); return json(res, { at: 9000 }); }
     if (p === 'api/sounds') return json(res, { sounds: [{ name: 'neegy', file: 'sounds/neegy.ogg', v: '1' }, { name: 'x', file: 'sounds/../../evil.ogg', v: '1' }] });
     if (p === 'sounds/neegy.ogg') return res.end('OggS');
+    if (p === 'api/music') return json(res, { tracks: [{ id: 'Song A.mp3', title: 'Song A', file: 'music/Song%20A.mp3', v: '1' }, { id: 'evil', title: 'x', file: 'music/../../evil.mp3', v: '1' }] });
+    if (p === 'music/Song%20A.mp3') return res.end('ID3 song a');
     if (p === 'api/score') { posted.scores.push(JSON.parse(await body(req))); return json(res, { better: true, place: 1, of: 2, first: true }); }
     if (p === 'api/board') return json(res, { modes: [{ id: 'sprint_10l', rows: [{ place: 1, name: 'benpaq', me: true }] }], overall: [] });
     res.writeHead(404); res.end();
@@ -77,9 +79,14 @@ test('native Gold Guy Drop: files, cloud save, sounds, score, #1, leaderboard, b
   assert.deepStrictEqual(saw.sounds, ['neegy.ogg']);
   assert.ok(saw.files.includes('ggd_board.json'));
   assert.ok(!saw.files.includes('ggd_cmd.json'));
+  assert.ok(saw.files.includes('ggd_music.json'));
   assert.strictEqual(posted.scores.length, 1);
   assert.strictEqual(posted.scores[0].mode, 'sprint_10l');
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(saveDir, 'fake-cmd.json'), 'utf8')).do, 'first');
+  // music: the list before the start (the bad entry left out), then the track the game asked for
+  assert.deepStrictEqual(saw.music, { tracks: [{ id: 'Song A.mp3', title: 'Song A' }] });
+  const track = JSON.parse(fs.readFileSync(path.join(saveDir, 'fake-track.json'), 'utf8'));
+  assert.deepStrictEqual(track, { t: { id: 'Song A.mp3', file: 'ggd_music/1.mp3' }, bytes: 'ID3 song a' });
   const board = JSON.parse(fs.readFileSync(path.join(saveDir, 'ggd_board.json'), 'utf8'));
   assert.strictEqual(board.modes[0].rows[0].name, 'benpaq');
   const last = posted.saves[posted.saves.length - 1];
