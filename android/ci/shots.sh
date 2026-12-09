@@ -60,6 +60,21 @@ sleep 3
 shot 02b-reminder-after-asking-the-bot
 adb shell cmd statusbar collapse
 sleep 1
+# the file picker with a ROM input like the games' (accept=".gba"): Android's picker must let the .gba be chosen
+head -c 1048576 /dev/urandom > boundless-test.gba
+adb push boundless-test.gba /sdcard/Download/boundless-test.gba
+adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null 2>&1 || true
+adb shell am start -n $PKG/.MainActivity --ez test_picker true
+sleep 5
+shot 06-picker-test-page
+press "Choose ROM"
+sleep 6
+shot 07-android-file-picker
+if [ -z "$(tap_text boundless-test.gba)" ]; then press "Show roots"; sleep 2; press "Downloads"; sleep 4; shot 07b-downloads; fi
+press "boundless-test.gba"
+sleep 6
+shot 08-picked
+adb logcat -d | grep "PICKER TEST" | tail -2
 # the update offer: an older build (1) of the same app sees this one
 if [ "$RUN" -gt 1 ]; then
   adb uninstall $PKG
