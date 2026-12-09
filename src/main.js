@@ -391,9 +391,10 @@ app.whenReady().then(() => {
   packs = createPacks({ dir: app.getPath('userData'), net, bundled: PORTED, catalogUrl: CATALOG_URL, onChange: () => { serve(); sendGames(); },
     // a native port runs instead of the browser version, unless packs.json switches it off ("native": false) or the
     // player picked the browser version in SETTINGS (crystalBrowser)
-    native: (id, g) => native.has(id) && !(g && g.nativeOff) && !settings.get(`${id}Browser`) });
+    native: (id, g) => native.has(id) && !(g && g.nativeOff) && !settings.get(`${id}Browser`),
+    nativeNote: id => native.note(id) });
   roms = createRoms(path.join(app.getPath('documents'), 'armeniabot Activities', ROM_FOLDER_NAME));
-  native = createNative({ app, net, nativeImage, dialog, shell, roms, server: SERVER, userAgent: app.userAgentFallback, BrowserWindow, ipcMain,
+  native = createNative({ app, net, nativeImage, dialog, shell, roms, server: SERVER, userAgent: app.userAgentFallback, BrowserWindow, ipcMain, session,
     getWindow: () => win,
     send: ev => {
       if (ev.type === 'library' || ev.type === 'pile' || ev.type === 'crash') hiddenForGame = false;   // (the library is back on screen)
