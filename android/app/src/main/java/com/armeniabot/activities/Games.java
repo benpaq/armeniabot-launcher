@@ -27,16 +27,27 @@ final class Games {
     return out.toString(StandardCharsets.UTF_8.name());
   }
 
+  /**
+   * The built-in list with the live one added on top. (Before 2026-12-09 the live list replaced the built-in one, so
+   * a game a new build added, such as Gold Guy Drop, stayed hidden for anyone whose app had already fetched a live list
+   * without it.) A game in either list is ready.
+   */
   private static JSONObject list(Context c) {
+    JSONObject out = new JSONObject();
+    try (InputStream in = c.getAssets().open("ported.json")) {
+      out = new JSONObject(read(in)).getJSONObject("games");
+    } catch (Exception ignored) { /* none built in */ }
     String cached = c.getSharedPreferences("games", Context.MODE_PRIVATE).getString("live", null);
     if (cached != null) {
-      try { return new JSONObject(cached).getJSONObject("games"); } catch (Exception ignored) { /* the built-in list */ }
+      try {
+        JSONObject live = new JSONObject(cached).getJSONObject("games");
+        for (Iterator<String> it = live.keys(); it.hasNext(); ) {
+          String id = it.next();
+          out.put(id, live.get(id));
+        }
+      } catch (Exception ignored) { /* the built-in list */ }
     }
-    try (InputStream in = c.getAssets().open("ported.json")) {
-      return new JSONObject(read(in)).getJSONObject("games");
-    } catch (Exception e) {
-      return new JSONObject();
-    }
+    return out;
   }
 
   /** id -> { ported, builtin, installed, online, rom }: what the library's armeniaNative.state(id) gives. */
