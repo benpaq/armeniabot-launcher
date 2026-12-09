@@ -14,6 +14,7 @@ const { createCrystal } = require('./crystal');
 const { createCreator } = require('./creator');
 const { createBoundless } = require('./boundless');
 const { createDrop } = require('./drop');
+const { createKh } = require('./kh');
 
 // where the engine and the native layers are: inside the installed app (resources\native), or the repo's own
 // native\ folder when the app runs from its source (npm start; ARMENIABOT_LOVE for a LÖVE somewhere else)
@@ -57,6 +58,12 @@ function encodeFrame(nativeImage, rgba, width, height) {
 }
 
 const PORTS = ['crystal', 'creator', 'boundless', 'drop'];
+// Kingdom Hearts 358/2 Days (app build 24, kh.js): its own Windows program (khdays-native.exe, built by
+// .github/workflows/build.yml from native/kh-src), not LÖVE; its page stays in the library and starts it
+function khExeDir(app) {
+  if (process.env.ARMENIABOT_KH_DIR) return process.env.ARMENIABOT_KH_DIR;
+  return path.join(nativeRoot(app), 'kh', 'bin');
+}
 // ports that are plain LÖVE games already and need no native layer of the app's (native/<id>)
 const NO_LAYER = new Set(['drop']);
 const ROM_FILTER = {
@@ -65,11 +72,13 @@ const ROM_FILTER = {
   boundless: { title: 'Pick a ROM', filters: [{ name: 'Game Boy Advance ROM (.gba, or a .zip with it)', extensions: ['gba', 'zip'] }] }
 };
 
-function createNative({ app, net, nativeImage, dialog, shell, roms, server, userAgent, getWindow, send, BrowserWindow, ipcMain, log = console }) {
-  const has = id => PORTS.includes(id) && fs.existsSync(loveExe(app)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
-    && fs.existsSync(path.join(nativeRoot(app), 'common', 'native', 'init.lua'))));
+function createNative({ app, net, nativeImage, dialog, shell, roms, server, userAgent, getWindow, send, sendKh = () => {}, BrowserWindow, ipcMain, log = console }) {
+  const has = id => (id === 'kh' ? kh.available() : PORTS.includes(id) && fs.existsSync(loveExe(app)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
+    && fs.existsSync(path.join(nativeRoot(app), 'common', 'native', 'init.lua')))));
   const shims = id => [path.join(nativeRoot(app), 'common'), path.join(nativeRoot(app), id)];
   const dataRoot = path.join(app.getPath('userData'), 'native');
+  // KH: the page in the library asks for it (native:kh in main.js) and hears it (sendKh)
+  const kh = createKh({ dataDir: path.join(dataRoot, 'kh'), exeDir: () => khExeDir(app), send: ev => { sendKh(ev); if (ev.t === 'ended') emit({ type: 'ended', game: 'kh', code: ev.code === null ? 0 : ev.code, crashed: false }); }, log });
   // what happened, for the library page; the library's window comes forward when the game hands back to it
   function emit(ev) {
     const w = getWindow();
@@ -190,10 +199,11 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     front: id => { if (games[id]) games[id].front(); },
     write: (id, name, text) => { if (games[id]) games[id].write(name, text); },
     toast: (id, kind, title, body) => { if (games[id]) games[id].toast(kind, title, body); },
-    anyRunning: () => Object.values(games).some(g => g.running()),
-    stopAll: () => { for (const g of Object.values(games)) g.stop(); },
-    logFile: id => (games[id] ? games[id].logFile : '')
+    anyRunning: () => Object.values(games).some(g => g.running()) || kh.running(),
+    stopAll: () => { for (const g of Object.values(games)) g.stop(); kh.stop(); },
+    logFile: id => (id === 'kh' ? kh.logFile : games[id] ? games[id].logFile : ''),
+    kh
   };
 }
 
-module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, nativeRoot, PORTS, NO_LAYER };
+module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, nativeRoot, khExeDir, PORTS, NO_LAYER };

@@ -266,6 +266,24 @@ ipcMain.handle('native:game', async (e, op, id, a, b, c) => {
   if (op === 'log') { const f = native.logFile(id); if (f) shell.showItemInFolder(f); return !!f; }
   return null;
 });
+// Kingdom Hearts 358/2 Days's PC version (app build 24, native/kh.js): its page, in the library's frame, starts it
+// and is its network (the room's datagrams both ways); the cartridge comes from the page once, in parts
+ipcMain.handle('native:kh', (e, op, a, b) => {
+  if (!fromLibrary(e) || !native) return null;
+  const kh = native.kh;
+  if (op === 'available') return kh.available() && !settings.get('khBrowser');
+  if (op === 'has') return kh.hasData(String(a || ''));
+  if (op === 'rom-begin') return kh.romBegin(String(a || ''), Number(b) || 0);
+  if (op === 'rom-part') return kh.romPart(Number(a), b instanceof Uint8Array ? b : null);
+  if (op === 'rom-end') return kh.romEnd();
+  if (op === 'start') { if (recent) recent.played('kh'); return kh.start(a && typeof a === 'object' ? a : {}, b && typeof b === 'object' ? b : {}); }
+  if (op === 'stop') { kh.stop(); return true; }
+  if (op === 'log') { shell.showItemInFolder(kh.logFile); return true; }
+  return null;
+});
+// (the room's datagrams and the next mission: many a second, no answer wanted)
+ipcMain.on('native:kh-net', (e, bytes) => { if (native && bytes instanceof Uint8Array && fromLibrary(e)) native.kh.net(bytes); });
+ipcMain.on('native:kh-mission', (e, n) => { if (native && fromLibrary(e)) native.kh.mission(Number(n) | 0); });
 ipcMain.handle('native:uninstall', (e, id) => (fromLibrary(e) ? packs.uninstall(String(id)) : null));
 // a file the player picked in the PC's own picker (any folder: they chose it), for the game that asked
 function readPicked(full) {
@@ -395,6 +413,7 @@ app.whenReady().then(() => {
   roms = createRoms(path.join(app.getPath('documents'), 'armeniabot Activities', ROM_FOLDER_NAME));
   native = createNative({ app, net, nativeImage, dialog, shell, roms, server: SERVER, userAgent: app.userAgentFallback, BrowserWindow, ipcMain,
     getWindow: () => win,
+    sendKh: ev => { if (win && !win.isDestroyed()) win.webContents.send('native:kh', ev); },
     send: ev => {
       if (ev.type === 'library' || ev.type === 'pile' || ev.type === 'crash') hiddenForGame = false;   // (the library is back on screen)
       if (win && !win.isDestroyed()) win.webContents.send('native:game-event', ev);
