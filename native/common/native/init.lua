@@ -139,7 +139,8 @@ function N.hook()
     love.window.setTitle = function() return setTitle(N.title) end
   end
   -- a small screen (a 768-high laptop): the window made to fit, the same shape (whole steps of the console's screen)
-  if love.window and love.window.isOpen and not hooked.fit and love.window.isOpen() then
+  -- (not on a phone: its window is the whole screen, and turns with it)
+  if love.window and love.window.isOpen and not hooked.fit and love.window.isOpen() and not (love.system and love.system.getOS() == "Android") then
     hooked.fit = true
     pcall(function()
       local _, dh = love.window.getDesktopDimensions()

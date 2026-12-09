@@ -10,7 +10,8 @@
     "start": "electron .",
     "test": "node --test test/*.test.js",
     "build:dir": "electron-builder --win dir --x64 --publish never",
-    "fetch-love": "node scripts/fetch-love.js"
+    "fetch-love": "node scripts/fetch-love.js",
+    "fetch-ruffle": "node scripts/fetch-ruffle.js"
   },
   "devDependencies": {
     "electron": "45.6.1",
@@ -75,6 +76,14 @@
           "*.exe",
           "*.dll",
           "license.txt"
+        ]
+      },
+      {
+        "from": "native/ruffle",
+        "to": "native/ruffle",
+        "filter": [
+          "ruffle.exe",
+          "LICENSE.md"
         ]
       }
     ]
