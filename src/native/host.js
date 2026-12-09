@@ -16,6 +16,7 @@ const { createCreator } = require('./creator');
 const { createBoundless } = require('./boundless');
 const { createDrop } = require('./drop');
 const { createWaddle } = require('./waddle');
+const { createNook } = require('./nook');
 
 // where the engine and the native layers are: inside the installed app (resources\native), or the repo's own
 // native\ folder when the app runs from its source (npm start; ARMENIABOT_LOVE for a LÖVE somewhere else)
@@ -31,6 +32,24 @@ function loveExe(app) {
 function ruffleExe(app) {
   if (process.env.ARMENIABOT_RUFFLE) return process.env.ARMENIABOT_RUFFLE;
   return path.join(nativeRoot(app), 'ruffle', process.platform === 'win32' ? 'ruffle.exe' : 'ruffle');
+}
+
+// Animal Crossing (nook.js): its own Windows program, built from the port's source on GitHub (nook-native.yml) and
+// shipped inside the app (ARMENIABOT_NOOK for one somewhere else, e.g. a Linux build while working on the app)
+function nookExe(app) {
+  if (process.env.ARMENIABOT_NOOK) return process.env.ARMENIABOT_NOOK;
+  return path.join(nativeRoot(app), 'nook', process.platform === 'win32' ? 'Nookery.exe' : 'Nookery');
+}
+
+// a picture (any format Chromium reads) as 32 x 32 RGBA (the tags over Animal Crossing players' heads)
+function rgba32(nativeImage, buf) {
+  const img = nativeImage.createFromBuffer(buf);
+  if (img.isEmpty()) return null;
+  const px = img.resize({ width: 32, height: 32, quality: 'good' }).toBitmap();
+  if (px.length !== 32 * 32 * 4) return null;
+  const out = Buffer.alloc(px.length);
+  for (let i = 0; i < px.length; i += 4) { out[i] = px[i + 2]; out[i + 1] = px[i + 1]; out[i + 2] = px[i]; out[i + 3] = px[i + 3]; }
+  return out;
 }
 
 // a picture (any format Chromium reads) as 24 x 24 RGBA, the way the game wants a friend's Discord picture
@@ -76,7 +95,7 @@ const ROM_FILTER = {
 };
 
 function createNative({ app, net, nativeImage, dialog, shell, roms, server, userAgent, getWindow, send, BrowserWindow, ipcMain, log = console }) {
-  const has = id => PORTS.includes(id) && (ON_RUFFLE.has(id) ? fs.existsSync(ruffleExe(app)) : fs.existsSync(loveExe(app)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
+  const has = id => id === 'nook' ? fs.existsSync(nookExe(app)) : PORTS.includes(id) && (ON_RUFFLE.has(id) ? fs.existsSync(ruffleExe(app)) : fs.existsSync(loveExe(app)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
     && fs.existsSync(path.join(nativeRoot(app), 'common', 'native', 'init.lua')))));
   const shims = id => [path.join(nativeRoot(app), 'common'), path.join(nativeRoot(app), id)];
   const dataRoot = path.join(app.getPath('userData'), 'native');
@@ -156,8 +175,55 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       dataDir: path.join(dataRoot, 'waddle'),
       runtime: () => ({ exe: ruffleExe(app), args: [] }),
       emit, log
+    }),
+    // Animal Crossing (2026-12-09): Nookery built for Windows, and the bot's own Animal Crossing page (towns, saves,
+    // the train, HD pictures) in a window of the app's beside it (nook.js, nook-preload.js)
+    nook: createNook({
+      server, fetch: (url, o) => net.fetch(url, o),
+      dataDir: path.join(dataRoot, 'nook'),
+      runtime: () => ({ exe: nookExe(app), args: [] }),
+      roms: { folder: roms.folder },
+      pickDisc: async () => {
+        const r = await dialog.showOpenDialog(getWindow() || undefined, {
+          title: 'Pick your Animal Crossing (USA) disc image', defaultPath: roms.folder, properties: ['openFile'],
+          filters: [{ name: 'GameCube disc image (.iso, .gcm, .nkit.iso, .rvz, .ciso)', extensions: ['iso', 'gcm', 'nkit', 'img', 'rvz', 'wia', 'ciso', 'gcz', 'wbfs'] }, { name: 'All files', extensions: ['*'] }]
+        });
+        return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+      },
+      toRgba32: buf => { try { return rgba32(nativeImage, buf); } catch { return null; } },
+      openPage: (url, o) => nookPage(url, o),
+      emit, log
     })
   };
+
+  // Animal Crossing's page window: the bot's page only, a normal window the player can move
+  function nookPage(url, { closed }) {
+    const w = new BrowserWindow({
+      width: 1000, height: 720, minWidth: 640, minHeight: 440, title: 'Animal Crossing',
+      icon: path.join(__dirname, 'nook-icon.png'),
+      backgroundColor: '#3e9d57', show: false, autoHideMenuBar: true,
+      webPreferences: {
+        preload: path.join(__dirname, 'nook-preload.js'),
+        contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false,
+        backgroundThrottling: false, disableDialogs: true
+      }
+    });
+    const origin = new URL(server).origin;
+    const wc = w.webContents;
+    wc.on('will-navigate', (e, to) => { try { if (new URL(to).origin === origin) return; } catch { /* not a URL */ } e.preventDefault(); shell.openExternal(to).catch(() => {}); });
+    wc.setWindowOpenHandler(({ url: to }) => { if (/^https?:/.test(to)) shell.openExternal(to).catch(() => {}); return { action: 'deny' }; });
+    w.once('ready-to-show', () => { if (!w.isDestroyed()) w.show(); });
+    w.on('closed', () => closed());
+    w.loadURL(url);
+    return {
+      send: (ch, ...a) => { if (!w.isDestroyed()) wc.send(ch, ...a); },
+      show: () => { if (w.isDestroyed()) return; if (w.isMinimized()) w.restore(); w.show(); w.focus(); },
+      hide: () => { if (!w.isDestroyed()) w.hide(); },
+      close: () => { if (!w.isDestroyed()) w.destroy(); },
+      isDestroyed: () => w.isDestroyed(),
+      owns: sender => !w.isDestroyed() && sender === wc
+    };
+  }
 
   // the Boundless page's window: the bot's page only, no other site, a normal window the player can move
   function boundlessPage(url, { closed }) {
@@ -197,6 +263,23 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     for (const ch of ['start', 'go', 'view', 'buttons', 'close']) {
       ipcMain.on(`boundless:${ch}`, (e, ...a) => { if (from(e)) games.boundless.ipc(ch, ...a); });
     }
+    // (only Animal Crossing's page window is heard on these)
+    const fromNook = e => games.nook.owns(e.sender);
+    const NOOK_ASK = new Set(['disc', 'pickDisc', 'forgetDisc', 'prepare', 'hd', 'start', 'remerge']);
+    const NOOK_TELL = new Set(['net', 'state', 'clock', 'volume', 'toast', 'people', 'view', 'line', 'close']);
+    ipcMain.on('nook:fs', (e, ...a) => { e.returnValue = fromNook(e) ? games.nook.ipc('fs', ...a) : { error: 'EACCES' }; });
+    ipcMain.handle('nook:ask', async (e, ch, ...a) => {
+      if (!fromNook(e) || !NOOK_ASK.has(ch)) return null;
+      try { return await games.nook.ipc(ch, ...a); } catch (err) { log.error('[nook]', ch, err && err.stack || err); return { error: err.message || String(err) }; }
+    });
+    ipcMain.on('nook:tell', (e, ch, ...a) => { if (fromNook(e) && NOOK_TELL.has(ch)) games.nook.ipc(ch, ...a); });
+    // its sign-in: the library's own (what the library hands a game page in its frame)
+    ipcMain.handle('nook:signin', async e => {
+      if (!fromNook(e)) return null;
+      const w = getWindow();
+      if (!w || w.isDestroyed()) return null;
+      try { const t = await w.webContents.executeJavaScript('(window.__armeniaLibrary && window.__armeniaLibrary.token && window.__armeniaLibrary.token()) || ""'); return typeof t === 'string' && t ? t : null; } catch { return null; }
+    });
   }
   return {
     has,
@@ -214,4 +297,4 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
   };
 }
 
-module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, ruffleExe, nativeRoot, PORTS, NO_LAYER, ON_RUFFLE };
+module.exports = { createNative, rgba24, rgba32, nookExe, decodeImage, encodeFrame, loveExe, ruffleExe, nativeRoot, PORTS, NO_LAYER, ON_RUFFLE };

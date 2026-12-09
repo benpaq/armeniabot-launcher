@@ -4,3 +4,4 @@ src/build.json
 *.log
 native/love/
 native/ruffle/
+native/nook/

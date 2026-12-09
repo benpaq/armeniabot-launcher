@@ -60,7 +60,7 @@ jobs:
         working-directory: nookery
         shell: bash
         run: |
-          cmake --build build/win --target install > build.log 2>&1 || {
+          cmake --build build/win --target install -- -k 0 > build.log 2>&1 || {
             grep -n -E "error|FAILED" build.log | head -60 | sed 's/^/::error::/'; tail -30 build.log | sed 's/^/::error::/'; exit 1; }
           tail -5 build.log
       - name: Collect

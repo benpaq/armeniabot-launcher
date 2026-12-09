@@ -118,10 +118,10 @@ typedef struct {
     cKF_SkeletonInfo_R_c kf0, kf1;
     s_xyz joint[JOINTS], morph[JOINTS];
     s8 part_table[JOINTS];
-    u8 face_tex[0xE00] ATTRIBUTE_ALIGN(32);
-    u16 face_pal[16] ATTRIBUTE_ALIGN(32);
-    u8 cloth_tex[mNW_DESIGN_TEX_SIZE] ATTRIBUTE_ALIGN(32);
-    u16 cloth_pal[16] ATTRIBUTE_ALIGN(32);
+    ATTRIBUTE_ALIGN(32) u8 face_tex[0xE00];
+    ATTRIBUTE_ALIGN(32) u16 face_pal[16];
+    ATTRIBUTE_ALIGN(32) u8 cloth_tex[mNW_DESIGN_TEX_SIZE];
+    ATTRIBUTE_ALIGN(32) u16 cloth_pal[16];
     /* an original design worn (it is the other player's own: they send it) */
     int have_org;
     u16 org_cloth;
@@ -894,7 +894,14 @@ static char s_ach_last[512];
 void web_ach_event(int kind) { if (kind > 0 && kind < 5) { s_ach_ev[kind]++; s_ach_due = TRUE; } }
 void web_ach_hra(int points) { if (points > s_ach_hra) s_ach_hra = points; s_ach_due = TRUE; }
 
-static int ach_bits(const u32* v, int n) { int i, c = 0; for (i = 0; i < n; i++) c += __builtin_popcount(v[i]); return c; }
+static int ach_bits(const u32* v, int n) {
+    int i, c = 0;
+    for (i = 0; i < n; i++) {
+        u32 x = v[i];
+        while (x) { x &= x - 1; c++; }   /* (MSVC has no __builtin_popcount) */
+    }
+    return c;
+}
 static int ach_ftr_have(mActor_name_t ftr) {
     int idx = mRmTp_FtrItemNo2FtrIdx(ftr);
     return idx >= 0 && idx < FTR_NUM && (Now_Private->furniture_collected_bitfield[idx >> 5] >> (idx & 31)) & 1;

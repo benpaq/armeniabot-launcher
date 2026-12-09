@@ -20,10 +20,19 @@ concurrency:
 env:
   RELEASES_REPO: benpaq/armeniabot-launcher-releases
 jobs:
+  # Animal Crossing's native program (nook-native.yml; kept in GitHub's cache, compiled only when its source changes)
+  nook:
+    uses: ./.github/workflows/nook-native.yml
   build:
+    needs: nook
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Get Animal Crossing's native program (the nook job)
+        uses: actions/download-artifact@v4
+        with:
+          name: nook-native
+          path: native/nook
       - uses: actions/setup-node@v4
         with:
           node-version: 22
