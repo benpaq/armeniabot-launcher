@@ -83,7 +83,7 @@ library marks every game **PORT** (gold) or **WEB** (blue) under its cover and i
   game's window (`/tmp/native_buttons`, `native:btn?id=` back). Showdown's check "on the web?" is answered yes for that
   module only (`native/boundless/native/game.lua`, `GAME.loaded`). Closing the game's window = START > QUIT (the page
   writes the save back, then everything closes). Switch: `boundlessBrowser`; test builds stay web.
-- **Chrono Trigger** (`src/native/belthasar.js`, build 27): the Belthasar C engine (the same data-free source as the
+- **Chrono Trigger** (`src/native/belthasar.js`, build 26): the Belthasar C engine (the same data-free source as the
   web's wasm, built with `-DCT_NETHOST` for Windows with mingw-w64 + SDL2) is a Windows program **the bot serves**
   (`/ct/native/manifest.json` + `Belthasar.exe` + `SDL2.dll`, each with its sha256; the app keeps them per version in
   `%APPDATA%\armeniabot Activities\native\belthasar\engine\<version>`). As with Boundless, the lobby, the party,

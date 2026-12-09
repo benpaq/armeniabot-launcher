@@ -3,7 +3,7 @@
 // page in the app's built-in browser. Only Procedural Crystal so far (crystal.js): its Lua game on LÖVE 11.5, the
 // engine it was made for, with the files it plays coming from the bot every start (so the PC and the web always play
 // the same build); and Custom Emerald (creator.js, app build 18), the same engine's Gen 3 side; Gold Guy Drop (drop.js, app build 23);
-// Chrono Trigger (belthasar.js, app build 27): the Belthasar C engine as a Windows program, downloaded from the bot. The engine (love.exe
+// Chrono Trigger (belthasar.js, app build 26): the Belthasar C engine as a Windows program, downloaded from the bot. The engine (love.exe
 // and its DLLs, from love2d.org: scripts/fetch-love.js) and the native layer (native/common, shared, plus
 // native/<game>) ship inside the app; nothing of the game itself does, and never a ROM.
 //
@@ -143,7 +143,7 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       saveRoot: () => path.join(app.getPath('appData'), process.platform === 'win32' || process.platform === 'darwin' ? 'LOVE' : 'love'),
       emit, log
     }),
-    // Chrono Trigger (app build 27): the Belthasar engine as a Windows program (from the bot), and the bot's own
+    // Chrono Trigger (app build 26): the Belthasar engine as a Windows program (from the bot), and the bot's own
     // Belthasar page (lobby, party, saves) in a window of the app's that starts it (belthasar.js, belthasar-preload.js)
     belthasar: createBelthasar({
       server, fetch: (url, o) => net.fetch(url, o),
