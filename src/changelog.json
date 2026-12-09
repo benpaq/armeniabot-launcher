@@ -146,6 +146,9 @@
     ],
     "25": [
       "Custom Emerald: a Pokémon can have its own entrance intro, a short full-screen clip made from a video or GIF in the Creator. It plays once over the battle when that Pokémon comes out against you."
+    ],
+    "36": [
+      "Pokémon Boundless opens its lobby first. The game's own window stays out of sight until you pick a save or New game, then shows in the middle of the screen."
     ]
   }
 }
