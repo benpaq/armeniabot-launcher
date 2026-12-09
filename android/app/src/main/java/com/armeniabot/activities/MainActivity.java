@@ -138,7 +138,7 @@ public class MainActivity extends Activity {
     if (i.getBooleanExtra("test_reminder_check", false)) { i.removeExtra("test_reminder_check"); Reminder.checkThenShow(this, null); }
     // (a test hook for the emulator screenshots: Android's "Add to home screen?" box for a game)
     String pin = i.getStringExtra("test_pin");
-    if (pin != null) { i.removeExtra("test_pin"); addShortcut(pin, null, null, why -> { if (why != null) Toast.makeText(this, why, Toast.LENGTH_LONG).show(); }); }
+    if (pin != null) { i.removeExtra("test_pin"); addShortcut(pin, null, null, null, why -> { if (why != null) Toast.makeText(this, why, Toast.LENGTH_LONG).show(); }); }
     // (and a game's icon picture, "game:base64", as if the bot had cover art for it)
     String art = i.getStringExtra("test_art");
     if (art != null && art.indexOf(':') > 0) {
@@ -247,8 +247,8 @@ public class MainActivity extends Activity {
   }
 
   /** The library's "Add to home screen" (and the test hook): Android's own box asks where it goes. */
-  private void addShortcut(String game, String title, String image, java.util.function.Consumer<String> done) {
-    Shortcuts.pin(this, game, title, image, done);
+  private void addShortcut(String game, String title, String image, JSONObject colours, java.util.function.Consumer<String> done) {
+    Shortcuts.pin(this, game, title, image, colours, done);
   }
 
   // ---- window.armeniaNative (shim.js)
@@ -303,7 +303,7 @@ public class MainActivity extends Activity {
       case "shortcut": {
         String game = args.optString(0, null), title = args.optString(1, null), image = args.optString(2, null);
         final String rid = id;
-        addShortcut(game, title, image, why -> {
+        addShortcut(game, title, image, args.optJSONObject(3), why -> {
           if (rid == null) return;
           try {
             JSONObject res = new JSONObject().put("ok", why == null);

@@ -68,8 +68,12 @@
     openExternal: function (url) { A.postMessage(JSON.stringify({ cmd: 'open', args: [String(url || '')] })); },
     checkForUpdates: function () { return call('update'); },
     // Home screen shortcuts: Android's "Add to home screen?" box for a game; a tap on it opens the app straight into
-    // that game. image: the picture the library shows for it (a URL on the bot). -> { ok } or { ok: false, error }
-    addShortcut: function (id, title, image) { return call('shortcut', [String(id), title ? String(title) : '', image ? String(image) : '']); },
+    // that game. image: the picture the library shows for it (a URL on the bot); colours { bg, color } ("#rrggbb", its
+    // look.accent) letter its name when there's no picture. -> { ok } or { ok: false, error }
+    addShortcut: function (id, title, image, colours) {
+      var c = colours && typeof colours === 'object' ? { bg: String(colours.bg || ''), color: String(colours.color || '') } : null;
+      return call('shortcut', [String(id), title ? String(title) : '', image ? String(image) : '', c]);
+    },
     // the games with a shortcut on the home screen already (Android 8 and newer) -> [id]
     shortcuts: function () { return call('pinned').then(function (l) { return Array.isArray(l) ? l : []; }); },
     // { showUnported, dailyReminder, dailyReminderTime ("18:00") }

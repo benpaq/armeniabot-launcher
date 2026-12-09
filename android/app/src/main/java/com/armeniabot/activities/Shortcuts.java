@@ -147,17 +147,21 @@ final class Shortcuts {
     return out;
   }
 
-  /** A game with no picture: its name in white on the app's navy, with the gold line from the library. */
-  static Bitmap lettered(String title) {
+  /**
+   * A game with no picture: its name on its own colours from the library (look.accent: bg + color, kept when the library
+   * asks for a shortcut), or white on the app's navy with the library's gold line.
+   */
+  static Bitmap lettered(String title, int[] look) {
     Bitmap out = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
     Canvas cv = new Canvas(out);
+    int base = look != null ? look[0] : 0xFF101826, accent = look != null ? look[1] : 0xFFF2B53A;
     Paint bg = new Paint();
-    bg.setShader(new LinearGradient(0, 0, 0, SIZE, 0xFF1C2A44, 0xFF0B111C, Shader.TileMode.CLAMP));
+    bg.setShader(new LinearGradient(0, 0, 0, SIZE, mix(base, 0xFFFFFFFF, 0.10f), mix(base, 0xFF000000, 0.25f), Shader.TileMode.CLAMP));
     cv.drawRect(0, 0, SIZE, SIZE, bg);
     Paint gold = new Paint(Paint.ANTI_ALIAS_FLAG);
-    gold.setColor(0xFFF2B53A);
+    gold.setColor(accent);
     Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
-    t.setColor(Color.WHITE);
+    t.setColor(look != null ? accent : Color.WHITE);
     t.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
     t.setTextAlign(Paint.Align.CENTER);
     // up to 3 lines of words, as big as fits in the safe zone
@@ -187,6 +191,22 @@ final class Shortcuts {
     return out;
   }
 
+  private static int mix(int a, int b, float f) {
+    return Color.argb(255, Math.round(Color.red(a) + (Color.red(b) - Color.red(a)) * f),
+        Math.round(Color.green(a) + (Color.green(b) - Color.green(a)) * f), Math.round(Color.blue(a) + (Color.blue(b) - Color.blue(a)) * f));
+  }
+
+  private static final java.util.regex.Pattern HEX = java.util.regex.Pattern.compile("^#[0-9a-fA-F]{6}$");
+
+  /** The game's colours, if the library gave them: { background, text }. */
+  private static int[] look(Context c, String game) {
+    String v = prefs(c).getString("look:" + game, null);
+    if (v == null) return null;
+    String[] p = v.split("\\|");
+    if (p.length != 2 || !HEX.matcher(p[0]).matches() || !HEX.matcher(p[1]).matches()) return null;
+    return new int[] { Color.parseColor(p[0]), Color.parseColor(p[1]) };
+  }
+
   private static void save(Context c, String game, Bitmap b) {
     try (FileOutputStream out = new FileOutputStream(iconFile(c, game))) {
       b.compress(Bitmap.CompressFormat.PNG, 100, out);
@@ -197,7 +217,7 @@ final class Shortcuts {
   static Bitmap picture(Context c, String game, String title) {
     File f = iconFile(c, game);
     Bitmap b = f.exists() ? BitmapFactory.decodeFile(f.getPath()) : null;
-    return b != null ? b : lettered(title);
+    return b != null ? b : lettered(title, look(c, game));
   }
 
   private static IconCompat icon(Context c, String game, String title) {
@@ -285,12 +305,16 @@ final class Shortcuts {
    * The library's "Add to home screen": Android's own "Add to home screen?" box with the game's icon. done(null) when
    * that box is up (or the old launcher added it), done(why) when it can't be done.
    */
-  static void pin(Activity a, String game, String title, String image, Consumer<String> done) {
+  static void pin(Activity a, String game, String title, String image, JSONObject colours, Consumer<String> done) {
     Context app = a.getApplicationContext();
     if (TextUtils.isEmpty(game) || !game.matches("[\\w-]{1,40}")) { done.accept("That game can't have a shortcut."); return; }
     if (!ShortcutManagerCompat.isRequestPinShortcutSupported(app)) {
       done.accept("Your home screen app doesn't let apps add shortcuts. Long-press this app's icon instead and drag the game out of its list.");
       return;
+    }
+    if (colours != null) {
+      String bg = colours.optString("bg", ""), fg = colours.optString("color", "");
+      if (HEX.matcher(bg).matches() && HEX.matcher(fg).matches()) prefs(app).edit().putString("look:" + game, bg + "|" + fg).apply();
     }
     new Thread(() -> {
       // the picture the library shows for it (its cover, or its logo), unless the bot's cover is already here
