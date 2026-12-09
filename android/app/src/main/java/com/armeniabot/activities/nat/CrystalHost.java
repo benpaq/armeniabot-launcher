@@ -65,8 +65,8 @@ public final class CrystalHost {
     void pick(String kind, Consumer<Picked> done);
     /** A picture as 24 x 24 RGBA (2304 bytes), or null. */
     byte[] toRgba24(byte[] picture);
-    /** Where LÖVE keeps saves (files/save: the cries the game asks for go there). */
-    File saveRoot();
+    /** Where LÖVE may keep saves (files/save inside or outside the phone's app storage: the cries the game asks for go there). */
+    List<File> saveRoots();
     void log(String line);
   }
 
@@ -501,9 +501,10 @@ public final class CrystalHost {
       if (kind == null || !kind.matches("^(gba|legacy|latest)$") || k == null || !k.matches("^[a-z0-9_]+$") || to == null || to.contains("..")) return;
       File full;
       try {
-        String root = env.saveRoot().getCanonicalPath();
         full = new File(to).getCanonicalFile();
-        if (!full.getPath().startsWith(root + File.separator) || !cryWanted.add(full.getPath())) return;
+        boolean inside = false;
+        for (File r : env.saveRoots()) if (r != null && full.getPath().startsWith(r.getCanonicalPath() + File.separator)) inside = true;
+        if (!inside || !cryWanted.add(full.getPath())) return;
       } catch (IOException e) { return; }
       final File target = full;
       io.execute(() -> {

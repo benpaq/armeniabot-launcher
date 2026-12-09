@@ -65,7 +65,11 @@ final class NativeGames {
       @Override public void startGame(File dir, int port, String key, String identity) { ui.post(() -> start(dir, port, key, identity, "crystal")); }
       @Override public void pick(String kind, Consumer<CrystalHost.Picked> done) { ui.post(() -> PickActivity.start(app, done)); }
       @Override public byte[] toRgba24(byte[] picture) { return rgba24(picture); }
-      @Override public File saveRoot() { return new File(app.getFilesDir(), "save"); }
+      // (the game's own conf keeps saves on the phone's app storage outside: t.externalstorage on Android; inside too, to be safe)
+      @Override public List<File> saveRoots() {
+        File ext = app.getExternalFilesDir(null);
+        return Arrays.asList(new File(app.getFilesDir(), "save"), ext == null ? null : new File(ext, "save"));
+      }
       @Override public void log(String line) { Log.i(TAG, line); }
     });
   }
