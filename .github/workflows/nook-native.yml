@@ -1,0 +1,83 @@
+# Animal Crossing's native program for the PC app (Nookery.exe): Nookery (the PC port of the Animal Crossing
+# decompilation, github.com/flyngmt/ACGC-PC-Port) at the commit the bot's browser build is made from, with the app's
+# changes (native/nook-src: the shared town's link to the app, the HD pictures from the bot, the overlay). It is built
+# from source here; nothing of the game is in it (each player's own disc is read on their PC). The result is this
+# run's artifact "nook-native"; build.yml runs this workflow too (workflow_call) and puts it in the app. The program
+# is kept in GitHub's cache by the hash of native/nook-src, so it is only compiled again when the app's changes do.
+name: Animal Crossing native program
+on:
+  # (branches: main builds it through build.yml)
+  push:
+    branches-ignore: [main]
+    paths: ['native/nook-src/**', '.github/workflows/nook-native.yml']
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Built before?
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: out
+          key: nook-native-${{ hashFiles('native/nook-src/**') }}
+      - name: Get Nookery and its submodules (the commits in upstream.json)
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          U=native/nook-src/upstream.json
+          git init -q nookery
+          git -C nookery fetch -q --depth 1 "$(node -p "require('./$U').repo")" "$(node -p "require('./$U').commit")"
+          git -C nookery checkout -q FETCH_HEAD
+          git -C nookery submodule update --init --depth 50 extern/aurora extern/borealis || git -C nookery submodule update --init extern/aurora extern/borealis
+          git -C nookery/extern/aurora checkout -q "$(node -p "require('./$U').aurora")"
+          git -C nookery/extern/borealis checkout -q "$(node -p "require('./$U').borealis")"
+      - name: The app's changes
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: node native/nook-src/apply.js nookery
+      - name: Visual Studio's x64 tools
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Configure
+        if: steps.cache.outputs.cache-hit != 'true'
+        working-directory: nookery
+        shell: bash
+        run: |
+          cmake -S . -B build/win -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl \
+            -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON -DCMAKE_INSTALL_PREFIX="$PWD/build/install" -DNOOK_NATIVE_LINK=ON \
+            > configure.log 2>&1 || { tail -60 configure.log | sed 's/^/::error::/'; exit 1; }
+          tail -20 configure.log
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        working-directory: nookery
+        shell: bash
+        run: |
+          cmake --build build/win --target install > build.log 2>&1 || {
+            grep -n -E "error|FAILED" build.log | head -60 | sed 's/^/::error::/'; tail -30 build.log | sed 's/^/::error::/'; exit 1; }
+          tail -5 build.log
+      - name: Collect
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          node native/nook-src/collect.js nookery out
+          ls -la out
+      - name: It starts (--check-disc on a file that is no disc says "unsupported")
+        shell: bash
+        run: |
+          echo "not a disc" > not-a-disc.iso
+          EXE=$(node -p "require('./out/nook-native.json').exe")
+          R=$(./out/$EXE --check-disc not-a-disc.iso 2>&1 | tail -1 | tr -d '\r')
+          echo "check-disc: $R"
+          test "$R" = "unsupported" || { echo "::error::--check-disc said: $R"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nook-native
+          path: out/

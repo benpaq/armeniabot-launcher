@@ -1,0 +1,1226 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 0b39e9df..350687ec 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -14,7 +14,12 @@ project(acgc VERSION ${BOREALIS_APP_VERSION} LANGUAGES C CXX)
+ set(CMAKE_C_STANDARD 11)
+ set(CMAKE_CXX_STANDARD 20)
+ set(CMAKE_CXX_STANDARD_REQUIRED ON)
+-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
++if (EMSCRIPTEN)
++    # LLVM miscompiles some PIC direct calls on wasm (call with a GOT global index).
++    set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
++else ()
++    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
++endif ()
+ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+ 
+ set(DECOMP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
+@@ -65,6 +70,12 @@ endif ()
+ set(AURORA_ENABLE_DVD ON CACHE BOOL "" FORCE)
+ set(AURORA_ENABLE_CARD ON CACHE BOOL "" FORCE)
+ set(AURORA_ENABLE_RMLUI ON CACHE BOOL "" FORCE)
++# armeniabot Activities app (Windows): the game with armeniabot's town link, talking to the app (web/src/native_link.cpp);
++# Aurora sees it too (HD pictures fetched from the bot as the game needs them)
++option(NOOK_NATIVE_LINK "Native build with armeniabot's town link (the PC app)" OFF)
++if (NOOK_NATIVE_LINK)
++    add_compile_definitions(NOOK_NATIVE_LINK=1)
++endif ()
+ add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)
+ if (ANDROID AND TARGET _cargo-build_nod)
+     # NDK r30+ requires a versioned target triple
+@@ -98,6 +109,11 @@ set(CMAKE_CXX_EXTENSIONS ON)
+ # Compiler definitions
+ # =============================================================================
+ option(MOUSE_INPUT "Enable mouse input for game menus" ON)
++# armeniabot's shared town (the Animal Crossing Activity): the browser build always has it; the native build for the
++# armeniabot Activities app has it with NOOK_NATIVE_LINK (set above, before Aurora)
++if (EMSCRIPTEN OR NOOK_NATIVE_LINK)
++    add_compile_definitions(NOOK_LINK=1)
++endif ()
+ if (MOUSE_INPUT)
+     add_compile_definitions(MOUSE_INPUT)
+ endif ()
+@@ -396,6 +412,10 @@ else ()
+         # Modern Clang diagnoses the decomp's original bare returns in non-void C
+         # functions as errors even with -w. Metrowerks accepted these sources.
+         list(APPEND DECOMP_WARN_FLAGS "-Wno-return-mismatch" "-Wno-implicit-int")
++        if (EMSCRIPTEN)
++            # wasm32: u32 and size_t are distinct 32-bit types; the decomp mixes them.
++            list(APPEND DECOMP_WARN_FLAGS "-Wno-incompatible-pointer-types" "-Wno-int-conversion")
++        endif ()
+     endif ()
+ endif ()
+ set_source_files_properties(${GAME_C_SOURCES} ${GAME_CXX_SOURCES}
+@@ -694,3 +714,9 @@ endforeach ()
+ if (_acgc_bundle AND CMAKE_SYSTEM_NAME STREQUAL Darwin)
+     install(CODE "execute_process(WORKING_DIRECTORY \"${CMAKE_INSTALL_PREFIX}\" COMMAND codesign --force --sign - \"$<TARGET_BUNDLE_DIR_NAME:acgc>\" COMMAND_ERROR_IS_FATAL ANY)")
+ endif ()
++
++if (EMSCRIPTEN)
++    include(web/web.cmake)
++elseif (NOOK_NATIVE_LINK)
++    include(web/native.cmake)
++endif ()
+diff --git a/include/ac_npc.h b/include/ac_npc.h
+index bca9a495..80377cba 100644
+--- a/include/ac_npc.h
++++ b/include/ac_npc.h
+@@ -999,6 +999,10 @@ struct npc_actor_s {
+     f32 act_react_tool_timer;
+     int _98C;
+     int _990;
++#ifdef NOOK_LINK
++    int web_seq;       /* the animation last asked for (the shared town: friends' games show the same) */
++    int web_talk_flag;
++#endif
+ };
+ 
+ typedef struct {
+diff --git a/include/m_address_ovl.h b/include/m_address_ovl.h
+index bba8943a..0c62d949 100644
+--- a/include/m_address_ovl.h
++++ b/include/m_address_ovl.h
+@@ -51,7 +51,12 @@ struct address_ovl_s {
+     f32 speed_x;
+     f32 pile[mAD_PAGE_NUM];
+     f32 goal_pile[mAD_PAGE_NUM];
++#ifdef NOOK_LINK
++    Mail_nm_c player_mail_name[mAD_PAGE_MAX_ENTRIES]; // + friends of the other towns (browser build); museum last
++    u8 remote_from; // first entry that is a friend of another town
++#else
+     Mail_nm_c player_mail_name[PLAYER_NUM + 1]; // last entry is the museum name
++#endif
+     Mail_nm_c animal_mail_name[ANIMAL_NUM_MAX];
+     Gfx* display_list; // set to the beginning of the address display list data for drawing over editor etc
+ };
+diff --git a/include/m_field_make.h b/include/m_field_make.h
+index ff8fe60d..2b149ab8 100644
+--- a/include/m_field_make.h
++++ b/include/m_field_make.h
+@@ -337,7 +337,7 @@ extern void mFM_DecideBgTexIdx(u8* bg_tex_idx);
+ extern void mFM_SetFieldInitData(int bg_disp_num, int bg_disp_size);
+ extern void mFM_FieldInit(GAME_PLAY* play);
+ extern void mFM_Field_dt();
+-extern void mFM_SetBlockKindLoadCombi();
++extern void mFM_SetBlockKindLoadCombi(void* unused); /* callers pass the game; wasm needs one signature */
+ extern void mFM_InitFgCombiSaveData(GAME* game);
+ extern void mFM_RenewalReserve();
+ extern mActor_name_t mFM_GetReseveName(int bx, int bz);
+diff --git a/include/m_lib.h b/include/m_lib.h
+index 12766b40..2b625e9a 100644
+--- a/include/m_lib.h
++++ b/include/m_lib.h
+@@ -135,7 +135,7 @@ extern s16 add_calc_short_angle3(s16* pValue, s16 target, f32 fraction, s16 maxS
+ 
+ extern void rgba_t_move(rgba_t* dest, const rgba_t* const src);
+ 
+-extern int none_proc1();
++extern int none_proc1(void);
+ extern void none_proc2(ACTOR* actor, GAME* game);
+ 
+ extern int _Game_play_isPause(GAME_PLAY* play);
+diff --git a/include/m_post_office.h b/include/m_post_office.h
+index df721685..d489e9fc 100644
+--- a/include/m_post_office.h
++++ b/include/m_post_office.h
+@@ -51,7 +51,7 @@ extern int mPO_receipt_proc(Mail_c* mail, int send_type);
+ extern int mPO_delivery_one_address(int house_no);
+ extern void mPO_delivery_all_address_proc();
+ extern void mPO_business_proc(GAME_PLAY* play);
+-extern void mPO_first_work();
++extern void mPO_first_work(void* unused); /* callers pass the game; wasm needs one signature */
+ extern void mPO_post_office_init();
+ 
+ #ifdef __cplusplus
+diff --git a/pc/include/acgc/settings.hpp b/pc/include/acgc/settings.hpp
+index 299309e3..0893790f 100644
+--- a/pc/include/acgc/settings.hpp
++++ b/pc/include/acgc/settings.hpp
+@@ -112,6 +112,8 @@ struct UserSettings {
+ 
+     struct Audio {
+         borealis::config::Var<int> masterVolume;
++        borealis::config::Var<int> musicVolume;   /* the browser build's own: music and sound effects */
++        borealis::config::Var<int> soundVolume;
+ 
+         explicit Audio(borealis::config::Registry& registry);
+     } audio;
+diff --git a/pc/res/lang/en.json b/pc/res/lang/en.json
+index 3e5ccee8..71172660 100644
+--- a/pc/res/lang/en.json
++++ b/pc/res/lang/en.json
+@@ -155,7 +155,11 @@
+   "prelaunch.version": "Version",
+ 
+   "settings.audio.master_volume": "Master Volume",
+-  "settings.audio.master_volume_help": "Adjust volume.",
++  "settings.audio.master_volume_help": "Adjust volume. The same as Everything on the page's Volume button.",
++  "settings.audio.music_volume": "Music Volume",
++  "settings.audio.music_volume_help": "The music. The same as Music on the page's Volume button.",
++  "settings.audio.sound_volume": "Sound Volume",
++  "settings.audio.sound_volume_help": "Sound effects and voices. The same as Sounds on the page's Volume button.",
+   "settings.audio.volume_section": "Volume",
+   "settings.data.change": "Change Data Folder",
+   "settings.data.change_help": "Restart the game to apply this change. Saves and other supported data will move to the new folder on the next launch.",
+diff --git a/pc/src/acgc_settings.cpp b/pc/src/acgc_settings.cpp
+index c9bfd802..30973067 100644
+--- a/pc/src/acgc_settings.cpp
++++ b/pc/src/acgc_settings.cpp
+@@ -40,6 +40,22 @@ constexpr borealis::Log Log{ "acgc::config" };
+ 
+ extern "C" {
+ void pc_audio_set_master_volume(int volume);
++#ifdef NOOK_LINK
++extern "C" void web_apply_group_volume(int music, int sfx);
++/* the page's volume sliders: the same settings the game's own menu shows (Back > Settings > Audio) */
++extern "C" void web_settings_set_volume(int master, int music, int sfx)
++{
++    auto& current = acgc::settings();
++    if (current.audio.masterVolume.get() != master) current.audio.masterVolume.set(master);
++    if (current.audio.musicVolume.get() != music) current.audio.musicVolume.set(music);
++    if (current.audio.soundVolume.get() != sfx) current.audio.soundVolume.set(sfx);
++}
++extern "C" int web_settings_get_volume(void)
++{
++    auto& current = acgc::settings();
++    return current.audio.masterVolume.get() | (current.audio.musicVolume.get() << 8) | (current.audio.soundVolume.get() << 16);
++}
++#endif
+ extern int g_pc_frame_limit_override;
+ int mEv_CheckFirstIntro(void);
+ 
+@@ -245,7 +261,9 @@ UserSettings::Enhancements::Enhancements(borealis::config::Registry& registry)
+ }
+ 
+ UserSettings::Audio::Audio(borealis::config::Registry& registry)
+-    : masterVolume(registry, "audio.masterVolume", 100, { .min = 0, .max = 100 })
++    : masterVolume(registry, "audio.masterVolume", 100, { .min = 0, .max = 100 }),
++      musicVolume(registry, "audio.musicVolume", 100, { .min = 0, .max = 100 }),
++      soundVolume(registry, "audio.soundVolume", 100, { .min = 0, .max = 100 })
+ {
+ }
+ 
+@@ -363,6 +381,9 @@ void apply_settings_bridge(bool refreshGameplay)
+         aBC_RequestNearbyRefresh();
+     }
+     pc_audio_set_master_volume(g_pc_settings.master_volume);
++#ifdef NOOK_LINK
++    web_apply_group_volume(current.audio.musicVolume.get(), current.audio.soundVolume.get());
++#endif
+ }
+ 
+ void apply_ui_scale()
+diff --git a/pc/src/aurora_main.cpp b/pc/src/aurora_main.cpp
+index a34ce5cb..c543b24e 100644
+--- a/pc/src/aurora_main.cpp
++++ b/pc/src/aurora_main.cpp
+@@ -44,6 +44,15 @@
+ #include <memory>
+ #include <string>
+ #include <thread>
++#ifdef __EMSCRIPTEN__
++#include "web_host.h"
++#endif
++#ifdef NOOK_NATIVE_LINK
++// the armeniabot Activities app's town link (web/src/native_link.cpp)
++extern "C" void nook_native_frame(void);
++extern "C" void nook_native_event(const SDL_Event* e);
++extern "C" void nook_native_quit(void);
++#endif
+ #include <vector>
+ 
+ #if defined(_WIN32)
+@@ -111,8 +120,14 @@ bool ac_aurora_begin_frame() {
+     update_render_size();
+     while (event != nullptr && event->type != AURORA_NONE) {
+         if (event->type == AURORA_EXIT) {
++#ifdef NOOK_NATIVE_LINK
++            nook_native_quit();
++#endif
+             g_pc_running = 0;
+         } else if (event->type == AURORA_SDL_EVENT) {
++#ifdef NOOK_NATIVE_LINK
++            nook_native_event(&event->sdl);
++#endif
+             if (s_speedhack_hotkey && event->sdl.type == SDL_EVENT_KEY_DOWN && !event->sdl.key.repeat &&
+                 event->sdl.key.key == SDLK_F2) {
+                 pc_speedhack_toggle();
+@@ -145,6 +160,9 @@ bool ac_aurora_begin_frame() {
+ void ac_aurora_end_frame() {
+     if (s_frame_started) {
+         acgc::ui::update();
++#ifdef NOOK_NATIVE_LINK
++        nook_native_frame();
++#endif
+         ac_debug_imgui_draw();
+         aurora_end_frame();
+         pc_emu64_tlut_frame_drained();
+@@ -214,6 +232,11 @@ int parse_rain_intensity(const char* text) {
+ }
+ 
+ void apply_frame_limit() {
++#ifdef __EMSCRIPTEN__
++    // The page paces frames on requestAnimationFrame; other game threads run while it waits.
++    web_frame_wait(g_pc_nes_active ? 60 : g_pc_frame_limit_override);
++    return;
++#endif
+     using clock = std::chrono::steady_clock;
+     static clock::time_point next_frame{};
+     constexpr int kNesFrameRate = 60;
+@@ -321,7 +344,9 @@ ParseOutcome parse_command_line(int argc, char* argv[], CommandLine* out) {
+         ("time", "Override the in-game clock, H[:M[:S]]", cxxopts::value<std::string>())
+         ("date", "Override the in-game date, M/D[/Y]", cxxopts::value<std::string>())
+         ("rain", "Force rain, optionally =light, =normal or =heavy",
+-            cxxopts::value<std::string>()->implicit_value("heavy"));
++            cxxopts::value<std::string>()->implicit_value("heavy"))
++        ("check-disc", "Print whether a disc image can be played (ok, or why not) and exit",
++            cxxopts::value<std::string>());
+     options.parse_positional({"disc"});
+     options.positional_help("[disc image]");
+     options.allow_unrecognised_options();
+@@ -341,6 +366,13 @@ ParseOutcome parse_command_line(int argc, char* argv[], CommandLine* out) {
+         show_console();
+     }
+ #endif
++    if (parsed.count("check-disc")) {
++        acgc::disc::DiscInfo info{};
++        const auto err = acgc::disc::inspect(parsed["check-disc"].as<std::string>(), info);
++        std::printf("%s\n", err == acgc::disc::ValidationError::Success ? "ok" : "unsupported");
++        std::fflush(stdout);
++        return ParseOutcome::Exit;
++    }
+     if (parsed.count("help")) {
+         std::printf("%s", options.help().c_str());
+         return ParseOutcome::Exit;
+diff --git a/pc/src/aurora_platform.cpp b/pc/src/aurora_platform.cpp
+index 71a64ae2..1432fd73 100644
+--- a/pc/src/aurora_platform.cpp
++++ b/pc/src/aurora_platform.cpp
+@@ -250,6 +250,7 @@ int pc_emu64_frame_cull_rejected = 0;
+ 
+ u16 s_tlut_first_word[16] = {};
+ 
++#ifndef __EMSCRIPTEN__ // web/src/web_host.cpp has cooperative versions
+ void OSInitThreadQueue(OSThreadQueue* queue) {
+     queue->head = nullptr;
+     queue->tail = nullptr;
+@@ -532,6 +533,7 @@ void OSCancelAlarm(OSAlarm* alarm) {
+     std::lock_guard lock(scheduler.mutex);
+     remove_pending_alarm(scheduler, alarm);
+ }
++#endif
+ 
+ void DCFlushRange(void*, u32) {
+ }
+@@ -775,9 +777,11 @@ void ReconfigBATs() {
+ void OSDVDFatalError() {
+     std::fprintf(stderr, "Fatal DVD read error\n");
+ }
++#ifndef __EMSCRIPTEN__
+ void msleep(int milliseconds) {
+     SDL_Delay(static_cast<Uint32>(milliseconds));
+ }
++#endif
+ 
+ int pc_platform_flush_file(FILE* file) {
+     if (std::fflush(file) != 0) return false;
+diff --git a/pc/src/pc_m_card.c b/pc/src/pc_m_card.c
+index 57359eef..dc62d614 100644
+--- a/pc/src/pc_m_card.c
++++ b/pc/src/pc_m_card.c
+@@ -3,6 +3,9 @@
+  * Card A (save/card_a/) = player's home town
+  * Card B (save/card_b/) = towns for visiting (drop any AC GCI files there; Porter lists them)
+  */
++#ifdef NOOK_LINK
++#include "web_host.h"
++#endif
+ #include "m_card.h"
+ #include "m_start_data_init.h"
+ #include "m_common_data.h"
+@@ -318,6 +321,13 @@ static int pc_save_write_gci_to(const char* gci_path) {
+         !l_aram_block_p_table[mCD_ARAM_DATA_DIARY]) return FALSE;
+ 
+     pc_ensure_save_dirs();
++#ifdef NOOK_LINK
++    if (strcmp(gci_path, PC_GCI_PATH) == 0) {
++        /* the shared town: the other residents' newest data first */
++        extern void web_town_before_write(void* diary);
++        web_town_before_write(l_aram_block_p_table[mCD_ARAM_DATA_DIARY]);
++    }
++#endif
+     Save_Get(save_exist) = TRUE;
+     Save_Get(save_check).version = mFRm_VERSION;
+     mFRm_SetSaveCheckData(Save_GetPointer(save_check));
+@@ -326,6 +336,9 @@ static int pc_save_write_gci_to(const char* gci_path) {
+                       l_aram_block_p_table[mCD_ARAM_DATA_MAIL],
+                       l_aram_block_p_table[mCD_ARAM_DATA_ORIGINAL],
+                       l_aram_block_p_table[mCD_ARAM_DATA_DIARY])) return FALSE;
++#ifdef NOOK_LINK
++    web_saves_dirty(); /* the page keeps the save (browser storage, or the bot for the shared town) */
++#endif
+     if (strcmp(gci_path, PC_GCI_PATH) == 0) {
+         pc_save_loaded = TRUE;
+         pc_save_load_status = PC_SAVE_LOADED;
+@@ -359,6 +372,12 @@ static pc_save_result pc_save_read_gci(const char* path) {
+     memcpy(l_aram_block_p_table[mCD_ARAM_DATA_DIARY], image.diary, sizeof(*image.diary));
+     Common_Set(copy_protect, Save_Get(copy_protect));
+     pc_gci_free(&image);
++#ifdef NOOK_LINK
++    if (strcmp(path, PC_GCI_PATH) == 0) {
++        extern void web_town_save_loaded(void);
++        web_town_save_loaded();
++    }
++#endif
+     return PC_SAVE_LOADED;
+ }
+ 
+@@ -687,7 +706,7 @@ static void pc_start_load_passport(int player_no) {
+     mPr_CopyPrivateInfo(foreigner, &l_mcd_foreigner_file.file.priv);
+     memcpy(mNpc_GetInAnimalP(), &l_mcd_foreigner_file.file.remove_animal, sizeof(Animal_c));
+     mPr_LoadPak_and_SetPrivateInfo2(foreigner, (u8)player_no);
+-    mFM_SetBlockKindLoadCombi();
++    mFM_SetBlockKindLoadCombi(NULL);
+     mNpc_FinishRemoveAnimal(mNpc_GetInAnimalP());
+ }
+ 
+@@ -751,6 +770,18 @@ int mCD_InitGameStart_bg(int player_no, int card_private_idx, int start_cond, s3
+     return mCD_TRANS_ERR_NONE;
+ }
+ 
++#ifdef NOOK_LINK
++/* Tests only (the headless test kit, through Module.nookTown.debugSave): save the game where it stands, as a full
++ * save does. Runs in the game's frame (web_town.c), where the save may wait. */
++int web_debug_save(void) {
++    int chan = 0;
++    return mCD_SaveHome_bg(0, &chan);
++}
++
++/* web_town.c: a resident has started playing (the train has arrived), so the shared town may show them */
++int pc_web_game_started(void) { return pc_save_ready; }
++#endif
++
+ void mCD_LoadLand(void) {
+     pc_save_check_and_load();
+ }
+@@ -890,7 +921,13 @@ int mCD_SaveStation_NextLand_bg(s32* chan) {
+             mPr_CopyPrivateInfo(&l_mcd_foreigner_file.file.priv, current_priv);
+         }
+         mNpc_ClearInAnimal();
++#ifdef NOOK_LINK
++        /* the browser build: the town visited is someone else's shared town, and the visitor's copy of it is never
++         * kept, so a villager following the visitor there would just be gone */
++        if (FALSE) {
++#else
+         if (g_pc_settings.travel_move_out_chance >= 100 || RANDOM(100) < g_pc_settings.travel_move_out_chance) {
++#endif
+             mNpc_CopyRemoveAnimal(mNpc_GetInAnimalP());
+         }
+         memcpy(&l_mcd_foreigner_file.file.remove_animal, mNpc_GetInAnimalP(), sizeof(Animal_c));
+diff --git a/pc/src/ui/settings.cpp b/pc/src/ui/settings.cpp
+index bd2b09f3..18290648 100644
+--- a/pc/src/ui/settings.cpp
++++ b/pc/src/ui/settings.cpp
+@@ -618,6 +618,24 @@ SettingsWindow::SettingsWindow()
+                                                   .suffix = "%",
+                                               })),
+             right, [](Pane& pane) { pane.add_text(localization::get("settings.audio.master_volume_help")); });
++#ifdef NOOK_LINK
++        left.register_control(
++            left.add_child<NumberButton>(bind(current.audio.musicVolume,
++                                              {
++                                                  .key = localization::get("settings.audio.music_volume"),
++                                                  .step = 5,
++                                                  .suffix = "%",
++                                              })),
++            right, [](Pane& pane) { pane.add_text(localization::get("settings.audio.music_volume_help")); });
++        left.register_control(
++            left.add_child<NumberButton>(bind(current.audio.soundVolume,
++                                              {
++                                                  .key = localization::get("settings.audio.sound_volume"),
++                                                  .step = 5,
++                                                  .suffix = "%",
++                                              })),
++            right, [](Pane& pane) { pane.add_text(localization::get("settings.audio.sound_volume_help")); });
++#endif
+     });
+ 
+     add_tab(localization::get("settings.tabs.gameplay"), [this](Rml::Element* content) {
+diff --git a/src/actor/ac_gyoei.c b/src/actor/ac_gyoei.c
+index 2ea51083..9b9267e0 100644
+--- a/src/actor/ac_gyoei.c
++++ b/src/actor/ac_gyoei.c
+@@ -35,6 +35,28 @@ static void aGYO_free_clip_area(void);
+ 
+ static ACTOR* aGYO_ctrlActor = NULL;
+ 
++#ifdef NOOK_LINK
++/* the shared town (web_town.c): the fish in play, so every friend's game has the same ones */
++ACTOR* web_gyo_at(int i, int* held) {
++    GYOEI_ACTOR* g = (GYOEI_ACTOR*)aGYO_ctrlActor;
++    aGYO_CTRL_ACTOR* c;
++    if (g == NULL || i < 0 || i >= aGYO_MAX_GYOEI) return NULL;
++    c = &g->ctrl[i];
++    if (!c->exist) return NULL;
++    if (held != NULL) *held = FALSE;
++    return (ACTOR*)c;
++}
++/* a friend caught it, or it swam off in their game: gone here too */
++void web_gyo_remove(int i) {
++    GYOEI_ACTOR* g = (GYOEI_ACTOR*)aGYO_ctrlActor;
++    aGYO_CTRL_ACTOR* c;
++    if (g == NULL || i < 0 || i >= aGYO_MAX_GYOEI) return;
++    c = &g->ctrl[i];
++    if (!c->exist || (c->gyo_flags & (2 | 4 | 8)) != 0 || c->linked_actor != NULL) return;   /* on this player's hook */
++    c->gyo_flags |= 0x20;
++}
++#endif
++
+ typedef struct gyoei_overlay_s {
+     ATTRIBUTE_ALIGN(8) u8 buf[0x3C00];
+ } aGYO_overlay_c;
+@@ -77,6 +99,9 @@ static void aGYO_actor_dt(ACTOR* actorx, GAME* game) {
+     }
+ 
+     aGYO_free_clip_area();
++#ifdef NOOK_LINK
++    if (aGYO_ctrlActor == actorx) aGYO_ctrlActor = NULL;   /* (web_gyo_at) */
++#endif
+ }
+ 
+ #include "../src/actor/ac_gyoei_model.c_inc"
+diff --git a/src/actor/ac_haniwa_move.c_inc b/src/actor/ac_haniwa_move.c_inc
+index 9369411e..b9a266da 100644
+--- a/src/actor/ac_haniwa_move.c_inc
++++ b/src/actor/ac_haniwa_move.c_inc
+@@ -166,8 +166,13 @@ static int aHNW_decide_msg_idx_dance(HANIWA_ACTOR* haniwa) {
+         Haniwa_c* house_haniwa = &Save_Get(homes[house_idx]).haniwa;
+         int house_arrange_idx = mHS_get_arrange_idx(Common_Get(player_no));
+         mHm_hs_c* house = Save_GetPointer(homes[house_arrange_idx]);
++#ifdef NOOK_LINK
++        /* the browser build: a new resident may save right away (the town reaches the bot, and the train, sooner) */
++        if (FALSE) {
++#else
+         if (house->flags.has_saved == FALSE && mEv_CheckFirstJob() == TRUE &&
+             mNpc_GetFriendAnimalNum(&Common_Get(now_private)->player_ID) == 0) {
++#endif
+             res =
+                 aHNW_MSG_NEED_FRIEND; /* player owns this house, but is in intro and has not spoken to any villagers */
+         } else if (house_haniwa->bells != 0) {
+diff --git a/src/actor/ac_insect.c b/src/actor/ac_insect.c
+index dfa754fa..43f1c97d 100644
+--- a/src/actor/ac_insect.c
++++ b/src/actor/ac_insect.c
+@@ -51,6 +51,26 @@ static void aINS_position_move(ACTOR* actorx);
+ #include "../src/actor/ac_insect_move.c_inc"
+ #include "../src/actor/ac_insect_draw.c_inc"
+ 
++#ifdef NOOK_LINK
++/* the shared town (web_town.c): the insects in play, so every friend's game has the same ones */
++ACTOR* web_ins_at(int i, int* held) {
++    aINS_INSECT_ACTOR* in;
++    if (aINS_ctrlActor == NULL || i < 0 || i >= aINS_ACTOR_NUM - 1) return NULL;
++    in = &aINS_ctrlActor->insect_actor[i];
++    if (in->exist_flag != TRUE) return NULL;
++    if (held != NULL) *held = (ACTOR*)mPlib_Get_item_net_catch_label() == (ACTOR*)in;
++    return (ACTOR*)in;
++}
++/* a friend caught it, or it flew off in their game: gone here too */
++void web_ins_remove(int i) {
++    aINS_INSECT_ACTOR* in;
++    if (aINS_ctrlActor == NULL || i < 0 || i >= aINS_ACTOR_NUM - 1) return;
++    in = &aINS_ctrlActor->insect_actor[i];
++    if (in->exist_flag != TRUE || (ACTOR*)mPlib_Get_item_net_catch_label() == (ACTOR*)in) return;
++    in->insect_flags.destruct = TRUE;
++}
++#endif
++
+ static void aINS_actor_ct(ACTOR* actorx, GAME* game) {
+     aINS_CTRL_ACTOR* ctrl_actor = (aINS_CTRL_ACTOR*)actorx;
+     aINS_INSECT_ACTOR* insect_actor;
+@@ -78,4 +98,7 @@ static void aINS_actor_ct(ACTOR* actorx, GAME* game) {
+ 
+ static void aINS_actor_dt(ACTOR* actorx, GAME* game) {
+     aINS_free_clip_area();
++#ifdef NOOK_LINK
++    if ((ACTOR*)aINS_ctrlActor == actorx) aINS_ctrlActor = NULL;   /* (web_ins_at) */
++#endif
+ }
+diff --git a/src/actor/ac_museum_insect_tonbo.c_inc b/src/actor/ac_museum_insect_tonbo.c_inc
+index b080b715..a8607dad 100644
+--- a/src/actor/ac_museum_insect_tonbo.c_inc
++++ b/src/actor/ac_museum_insect_tonbo.c_inc
+@@ -126,7 +126,7 @@ void minsect_tonbo_rock_target_set(MUSEUM_INSECT_PRIVATE_DATA* actor, GAME* game
+ 
+ // UNUSED
+ void minsect_tonbo_suprised_near_player() {
+-    extern _strip(f32);
++    extern void _strip(f32);
+     _strip(75.f);
+     _strip(6.f);
+     _strip(55.f);
+diff --git a/src/actor/ac_set_ovl_gyoei.c b/src/actor/ac_set_ovl_gyoei.c
+index 7c8476e6..2f7bceb9 100644
+--- a/src/actor/ac_set_ovl_gyoei.c
++++ b/src/actor/ac_set_ovl_gyoei.c
+@@ -1639,7 +1639,16 @@ static int aSOG_gyoei_make(aSOG_set_data_c* set_data, int* block_xz, GAME* game)
+     init_data.game = game;
+ 
+     /* send fish off to fish actor to spawn actual actor */
++#ifdef NOOK_LINK
++    {
++      extern int web_spawn_skip(void);
++      extern void web_spawn_made(void);
++      if (web_spawn_skip()) res = TRUE;   /* a friend already caught this one */
++      else if ((res = (*Common_Get(clip.gyo_clip)->make_gyoei_proc)(&init_data)) != FALSE) web_spawn_made();
++    }
++#else
+     res = (*Common_Get(clip.gyo_clip)->make_gyoei_proc)(&init_data);
++#endif
+     set_data->should_spawn = FALSE;
+   }
+ 
+@@ -2170,9 +2179,18 @@ extern int aSOG_gyoei_set(SET_MANAGER* set_manager, GAME_PLAY* play) {
+ 
+   /* check if there's any condition preventing a fish from spawning in the next acre, and spawn one if not */
+   if (aSOG_gyoei_block_check(set_manager, play, block_kind) == FALSE) {
++#ifdef NOOK_LINK
++    /* the shared town: the same fish here in every friend's game (web_town.c) */
++    extern void web_spawn_begin(int kind, int bx, int bz);
++    extern void web_spawn_end(void);
++    web_spawn_begin(1, set_manager->player_pos.next_bx, set_manager->player_pos.next_bz);
++#endif
+     aSOG_gyoei_clear_set_data(&set_data);
+     aSOG_gyoei_make_range_data(set_manager, block_kind);
+     res = aSOG_gyoei_set_with_list(&set_data, set_manager, (GAME*)play, block_kind);
++#ifdef NOOK_LINK
++    web_spawn_end();
++#endif
+   }
+ 
+   return res;
+diff --git a/src/actor/ac_set_ovl_insect.c b/src/actor/ac_set_ovl_insect.c
+index 022e623c..42de1733 100644
+--- a/src/actor/ac_set_ovl_insect.c
++++ b/src/actor/ac_set_ovl_insect.c
+@@ -2095,7 +2095,19 @@ static int aSOI_ins_make(aSOI_set_data_c* set_data, aSetMgr_player_pos_c* player
+     int birth_num = birth_sum->min_birth_count + (int)(fqrand() * (f32)birth_sum->additional_range);
+ 
+     while (birth_num != 0) {
++#ifdef NOOK_LINK
++      extern int web_spawn_skip(void);
++      extern void web_spawn_made(void);
++      if (web_spawn_skip()) {   /* a friend already caught this one */
++        set_data->should_spawn = FALSE;
++        res = TRUE;
++      } else {
++        res = aSOI_ins_make_sub(set_data, player_pos, game);
++        if (res) web_spawn_made();
++      }
++#else
+       res = aSOI_ins_make_sub(set_data, player_pos, game);
++#endif
+       if (res == FALSE) {
+         break;
+       }
+@@ -2118,6 +2130,12 @@ extern int aSOI_insect_set(SET_MANAGER* set_manager, GAME_PLAY* play) {
+   int res = FALSE;
+ 
+   if (aSOI_ins_block_check(set_manager, play) == FALSE) {
++#ifdef NOOK_LINK
++    /* the shared town: the same insects here in every friend's game (web_town.c) */
++    extern void web_spawn_begin(int kind, int bx, int bz);
++    extern void web_spawn_end(void);
++    web_spawn_begin(0, set_manager->player_pos.next_bx, set_manager->player_pos.next_bz);
++#endif
+     aSOI_ins_clear_set_data(&set_data);
+     aSOI_ins_make_range_data(set_manager);
+ 
+@@ -2132,6 +2150,9 @@ extern int aSOI_insect_set(SET_MANAGER* set_manager, GAME_PLAY* play) {
+       aSOI_ins_decide_insect(&set_data, &set_manager->player_pos, copy_range, keep->info_num);
+       res = aSOI_ins_make(&set_data, &set_manager->player_pos, (GAME*)play);
+     }
++#ifdef NOOK_LINK
++    web_spawn_end();
++#endif
+   }
+ 
+   return res;
+diff --git a/src/actor/npc/ac_npc_anime.c_inc b/src/actor/npc/ac_npc_anime.c_inc
+index 900cf2ee..026bed4c 100644
+--- a/src/actor/npc/ac_npc_anime.c_inc
++++ b/src/actor/npc/ac_npc_anime.c_inc
+@@ -144,6 +144,10 @@ static void aNPC_Animation_init(ACTOR* actorx, int seqNo, int talk_flag) {
+     f32 start;
+     f32 tmp;
+ 
++#ifdef NOOK_LINK
++    nactorx->web_seq = seqNo;
++    nactorx->web_talk_flag = talk_flag;
++#endif
+     seqNo = aNPC_check_talk_anime(nactorx, seqNo);
+     aNPC_set_frame_sub_speed(nactorx, seqNo);
+     info_main = &aNPC_animeTable[seqNo];
+diff --git a/src/actor/npc/ac_npc_guide_move.c_inc b/src/actor/npc/ac_npc_guide_move.c_inc
+index 8b602729..85accf10 100644
+--- a/src/actor/npc/ac_npc_guide_move.c_inc
++++ b/src/actor/npc/ac_npc_guide_move.c_inc
+@@ -685,6 +685,19 @@ static void aNGD_time_menu_close_wait_init(NPC_GUIDE_ACTOR* guide, GAME_PLAY* pl
+             mSM_open_submenu(submenu, mSM_OVL_TIMEIN, mTI_OVL_OPEN_INITIAL, 0);
+             break;
+         case aNGD_ACTION_PNAME_MENU_CLOSE_WAIT:
++#ifdef NOOK_LINK
++        {
++            /* the browser build: the player's name is their Discord name, so Rover goes straight on to "cool or
++             * cute?" (picking "That's not right" there opens the name editor as before) */
++            extern int nook_my_name(u8* out, int max);
++            static int asked_once;
++            if (!asked_once && nook_my_name(Now_Private->player_ID.player_name, PLAYER_NAME_LEN) > 0) {
++                asked_once = TRUE;
++                break;
++            }
++            asked_once = TRUE;
++        }
++#endif
+             mSM_open_submenu(submenu, mSM_OVL_LEDIT, mLE_TYPE_PLAYER_NAME, 0);
+             break;
+         case aNGD_ACTION_CNAME_MENU_CLOSE_WAIT:
+diff --git a/src/actor/npc/ac_npc_move.c_inc b/src/actor/npc/ac_npc_move.c_inc
+index db3422dd..21a80f71 100644
+--- a/src/actor/npc/ac_npc_move.c_inc
++++ b/src/actor/npc/ac_npc_move.c_inc
+@@ -714,9 +714,46 @@ static void aNPC_actor_move_show(ACTOR* actorx, GAME* game) {
+     aNPC_actor_move_show_after(actorx, game);
+ }
+ 
++#ifdef NOOK_LINK
++/* The shared town (web_town.c): every friend's game near a villager shows the same villager. One game drives it
++ * (its own think, schedule and actions, as always) and tells the others where it is and what it does; in the others
++ * it only follows that. Talking to it makes this game the one that drives it. */
++extern int web_npc_drive(ACTOR* actorx, int talking, int seq, int talk_flag, xyz_t* pos, s16* rot, int* seq_out, int* talk_flag_out);
++
++static int aNPC_web_follow(ACTOR* actorx, GAME* game) {
++    NPC_ACTOR* nactorx = (NPC_ACTOR*)actorx;
++    xyz_t pos;
++    s16 rot;
++    int seq, tf;
++
++    /* (every character: the villagers, and the special ones and event hosts, found by name) */
++    if (nactorx->condition_info.hide_flg == TRUE) return FALSE;
++    if (!web_npc_drive(actorx, mDemo_IS_ACTOR_TALKING(actorx), nactorx->web_seq, nactorx->web_talk_flag, &pos, &rot, &seq,
++                       &tf)) {
++        return FALSE;
++    }
++    if (seq >= 0 && seq < aNPC_ANIM_NUM && seq != nactorx->web_seq) aNPC_Animation_init(actorx, seq, tf);
++    actorx->speed = 0.0f;
++    aNPC_anime_proc(nactorx, game);
++    aNPC_tex_anm_ctrl(nactorx);
++    xyz_t_move(&actorx->last_world_position, &actorx->world.position);
++    actorx->world.position = pos;
++    aNPC_talk_request_check(actorx, game);
++    aNPC_actor_move_show_after(actorx, game);
++    actorx->world.angle.y = rot;
++    actorx->shape_info.rotation.y = rot;
++    nactorx->movement.mv_angl = rot;
++    return TRUE;
++}
++#endif
++
+ static void aNPC_actor_move(ACTOR* actorx, GAME* game) {
+     NPC_ACTOR* nactorx = (NPC_ACTOR*)actorx;
+ 
++#ifdef NOOK_LINK
++    if (aNPC_web_follow(actorx, game)) return;
++#endif
++
+     if (nactorx->condition_info.hide_flg != nactorx->condition_info.hide_request) {
+         u8 hide_req = nactorx->condition_info.hide_request;
+ 
+diff --git a/src/actor/npc/ac_npc_post_girl.c_inc b/src/actor/npc/ac_npc_post_girl.c_inc
+index 11627e6a..c8cc34c9 100644
+--- a/src/actor/npc/ac_npc_post_girl.c_inc
++++ b/src/actor/npc/ac_npc_post_girl.c_inc
+@@ -302,9 +302,30 @@ void aPG_receive_menu_close_wait(NPC_POSTGIRL_ACTOR *postgirl, GAME_PLAY *play)
+             postgirl->next_action = aPG_ACTION_CHECK_RECEIVE_AFTER;
+             next = 0;
+         } else {
++#ifdef NOOK_LINK
++            /* a letter for a friend of another town: the bot takes it there */
++            extern int web_mail_out(Mail_c* mail);
++            int dest;
++            aPG_set_mail_address(&play->submenu.mail);
++            if (web_mail_out(&play->submenu.mail)) {
++                dest = -1;
++                postgirl->next_action = aPG_ACTION_RECEIVE_AFTER_MSG_END_WAIT;
++                next = 1;
++            } else {
++                dest = aPG_check_destination(&play->submenu.mail);
++            }
++#else
+             int dest = aPG_check_destination(&play->submenu.mail);
++#endif
+             switch (dest) {
+             case 0:
++#ifdef NOOK_LINK
++                {
++                    /* achievements: a letter to a villager */
++                    extern void web_ach_event(int kind);
++                    if (play->submenu.mail.header.recipient.type == mMl_NAME_TYPE_NPC) web_ach_event(3);
++                }
++#endif
+                 mPO_receipt_proc(&play->submenu.mail, mPO_SENDTYPE_MAIL);
+                 postgirl->next_action = aPG_ACTION_RECEIVE_AFTER_MSG_END_WAIT;
+                 next = 1;
+diff --git a/src/actor/npc/ac_npc_shop_common.c b/src/actor/npc/ac_npc_shop_common.c
+index 387997bf..5d17e43e 100644
+--- a/src/actor/npc/ac_npc_shop_common.c
++++ b/src/actor/npc/ac_npc_shop_common.c
+@@ -2218,6 +2218,22 @@ static void aNSC_buy_check(NPC_SHOP_COMMON_ACTOR* shop_common, GAME_PLAY* play)
+                     } else {
+                         mActor_name_t item = Now_Private->inventory.pockets[submenu_item->slot_no];
+                         mSP_PlusSales(shop_common->money / 2);
++#ifdef NOOK_LINK
++                        {
++                            /* achievements: turnips sold for more than Joan's Sunday price */
++                            extern void web_ach_event(int kind);
++                            int q = play->submenu.selected_item_num;
++                            Submenu_Item_c* si = play->submenu.item_p;
++                            for (; q > 0; q--, si++) {
++                                if (ITEM_NAME_GET_TYPE(si->item) == NAME_TYPE_ITEM1 && ITEM_NAME_GET_CAT(si->item) == ITEM1_CAT_KABU &&
++                                    si->item != ITM_KABU_SPOILED && Common_Get(time.rtc_time.weekday) != lbRTC_SUNDAY &&
++                                    Kabu_get_price() > Save_Get(kabu_price_schedule.daily_price[lbRTC_SUNDAY])) {
++                                    web_ach_event(2);
++                                    break;
++                                }
++                            }
++                        }
++#endif
+                         if (counter == 1) {
+                             next = aNSC_buy_item_only_one(&bells, item, (u8*)submenu_item, shop_common->money);
+                         } else if (play->submenu.selected_item_num > 1) {
+diff --git a/src/actor/npc/ac_npc_station_master_schedule.c_inc b/src/actor/npc/ac_npc_station_master_schedule.c_inc
+index 55e62c5e..25a2020c 100644
+--- a/src/actor/npc/ac_npc_station_master_schedule.c_inc
++++ b/src/actor/npc/ac_npc_station_master_schedule.c_inc
+@@ -280,6 +280,23 @@ static void aSTM_think_main_proc(NPC_ACTOR* nactorx, GAME_PLAY* play) {
+     }
+ }
+ 
++#ifdef NOOK_LINK
++#include "m_quest.h"
++static int aSTM_web_train_open(void) {
++    mQst_errand_c* job = mQst_GetFirstJobData();
++    if (job == NULL) return TRUE;
++    switch (job->base.quest_kind) {
++        case mQst_ERRAND_FIRSTJOB_START:
++        case mQst_ERRAND_FIRSTJOB_CHANGE_CLOTH:
++            return FALSE;
++        case mQst_ERRAND_FIRSTJOB_PLANT_FLOWER:
++            return job->base.progress == 0;   /* planted */
++        default:
++            return TRUE;
++    }
++}
++#endif
++
+ static void aSTM_think_init_proc(NPC_ACTOR* nactorx, GAME_PLAY* play) {
+     NPC_STATION_MASTER_ACTOR* actor = (NPC_STATION_MASTER_ACTOR*)nactorx;
+     u8 think_idx;
+@@ -289,7 +306,13 @@ static void aSTM_think_init_proc(NPC_ACTOR* nactorx, GAME_PLAY* play) {
+         think_idx = aSTM_THINK_GET_OFF_WAIT;
+         actorx->shape_info.rotation.y += DEG2SHORT_ANGLE2(-90.0f);
+         actorx->world.angle.y += DEG2SHORT_ANGLE2(-90.0f);
++#ifdef NOOK_LINK
++    /* the browser build: the train to friends' towns runs once the flowers are planted in Tom Nook's job (benpaq's
++     * pick), not only after the whole job */
++    } else if (mEv_CheckFirstJob() == TRUE && !aSTM_web_train_open()) {
++#else
+     } else if (mEv_CheckFirstJob() == TRUE) {
++#endif
+         think_idx = aSTM_THINK_5;
+     } else {
+         if (mEv_IsNotTitleDemo()) {
+diff --git a/src/bg_item/bg_item_common.c_inc b/src/bg_item/bg_item_common.c_inc
+index fb18ce82..c86f8b4e 100644
+--- a/src/bg_item/bg_item_common.c_inc
++++ b/src/bg_item/bg_item_common.c_inc
+@@ -603,6 +603,13 @@ static int bIT_common_bury_after(mActor_name_t fg_bury_item, mActor_name_t fg_ho
+         for (i = 0; i < ARRAY_COUNT(fr2tr_f); i++) {
+             if (fg_bury_item == fr2tr_f[i].fruit) {
+                 *buried_item_p = fr2tr_f[i].tree;
++#ifdef NOOK_LINK
++                {
++                    /* achievements: a fruit this town doesn't grow (coconuts are the island's) */
++                    extern void web_ach_event(int kind);
++                    if (fg_bury_item != Save_Get(fruit) && fg_bury_item != ITM_FOOD_COCONUT) web_ach_event(1);
++                }
++#endif
+                 return bIT_BURY_ACTION_PLANT;
+             }
+         }
+diff --git a/src/game/m_address_ovl.c b/src/game/m_address_ovl.c
+index 7468567d..0072e0fb 100644
+--- a/src/game/m_address_ovl.c
++++ b/src/game/m_address_ovl.c
+@@ -256,6 +256,17 @@ static void mAD_make_player_address(mAD_Ovl_c* adrs_ovl) {
+         }
+     }
+ 
++#ifdef NOOK_LINK
++    {
++        /* the friends who live in the other towns (the bot tells the game who they are) */
++        extern int web_mail_people(Mail_nm_c* out, int max);
++        int room = mAD_PAGE_MAX_ENTRIES - *count_p - (mPr_CheckMuseumAddress(Now_Private) ? 1 : 0);
++        int n = room > 0 ? web_mail_people(name_p, room) : 0;
++        adrs_ovl->remote_from = *count_p;
++        name_p += n;
++        *count_p += n;
++    }
++#endif
+     if (mPr_CheckMuseumAddress(Now_Private)) {
+         mMsm_GetMuseumMailName(name_p);
+         (*count_p)++;
+@@ -657,6 +668,11 @@ static void mAD_set_addressSel_tag_character(Submenu* submenu, GAME* game, f32 p
+         } else if (idx == mAD_PAGE_PLAYER) {
+             if (adrs_ovl->show_museum_address && i == count - 1) {
+                 color_p = &address_color[2];
++#ifdef NOOK_LINK
++            } else if (i >= adrs_ovl->remote_from) {
++                static rgba_t remote_color = { 30, 80, 150, 255 };   /* a friend of another town: blue */
++                color_p = &remote_color;
++#endif
+             } else {
+                 color_p = &address_color[0];
+             }
+diff --git a/src/game/m_field_make.c b/src/game/m_field_make.c
+index bee588dc..ae319ed0 100644
+--- a/src/game/m_field_make.c
++++ b/src/game/m_field_make.c
+@@ -1392,7 +1392,7 @@ static void mFM_SetBlockKind(u8* type_p, int* kind_p, mFM_combination_c* combi_p
+     }
+ }
+ 
+-extern void mFM_SetBlockKindLoadCombi() {
++extern void mFM_SetBlockKindLoadCombi(void* unused) {
+     mFM_SetBlockKind(g_block_type_p, g_block_kind_p, Save_Get(combi_table[0]), data_combi_table, BLOCK_TOTAL_NUM);
+ }
+ 
+@@ -1883,3 +1883,40 @@ extern void mFM_SetIslandNpcRoomData(GAME* game, int malloc_flag) {
+ #endif
+     }
+ }
++
++#ifdef NOOK_LINK
++#include <string.h>
++/* (the shared town, web_town.c) each town acre's ground as the game first laid it out, from the town's own acre
++ * table: where its houses, shops and signs stand. Returns FALSE if the disc's data did not read. */
++extern int mFM_web_template_fg(mActor_name_t* out /* FG_BLOCK_TOTAL_NUM * UT_TOTAL_NUM */) {
++    mFM_combination_c* combi_table = Save_Get(combi_table[0]);
++    size_t fg_datasize = JW_GetResSizeFileNo(RESOURCE_FGDATA);
++    size_t fg_datasize_align = ALIGN_NEXT(fg_datasize, 32);
++    mFM_fg_data_c* fg_data_p = (mFM_fg_data_c*)zelda_malloc_align(fg_datasize_align, 32);
++    mFM_fg_data_c** sorted = (mFM_fg_data_c**)zelda_malloc(mFM_FG_NUM * sizeof(mFM_fg_data_c*));
++    int fg_data_num, bz, bx, n = 0, ok = TRUE;
++
++    if (fg_data_p == NULL || sorted == NULL) {
++        if (fg_data_p != NULL) zelda_free(fg_data_p);
++        if (sorted != NULL) zelda_free(sorted);
++        return FALSE;
++    }
++    fg_data_num = fg_datasize / sizeof(mFM_fg_data_c);
++    _JW_GetResourceAram(JW_GetAramAddress(RESOURCE_FGDATA), (u8*)fg_data_p, fg_datasize_align);
++    mFM_ByteSwapFGData(fg_data_p, fg_data_num);
++    mFM_SortFGData(sorted, fg_data_p, mFM_FG_NUM, fg_data_num, 0);
++
++    for (bz = 1; bz <= FG_BLOCK_Z_NUM && ok; bz++) {
++        for (bx = 1; bx <= FG_BLOCK_X_NUM; bx++) {
++            int fg_id = data_combi_table[combi_table[bz * BLOCK_X_NUM + bx].combination_type].fg_id;
++            mActor_name_t* dst = out + n * UT_TOTAL_NUM;
++            if (fg_id < 0 || fg_id >= mFM_FG_NUM || sorted[fg_id] == NULL) { ok = FALSE; break; }
++            memcpy(dst, sorted[fg_id]->items[0], UT_TOTAL_NUM * sizeof(mActor_name_t));
++            n++;
++        }
++    }
++    zelda_free(sorted);
++    zelda_free(fg_data_p);
++    return ok;
++}
++#endif
+diff --git a/src/game/m_lib.c b/src/game/m_lib.c
+index 886d7afa..9859cc66 100644
+--- a/src/game/m_lib.c
++++ b/src/game/m_lib.c
+@@ -687,7 +687,7 @@ extern void rgba_t_move(rgba_t* dest, const rgba_t* const src) {
+  *
+  * @return 0
+  */
+-extern int none_proc1() {
++extern int none_proc1(void) {
+     return 0;
+ }
+ 
+diff --git a/src/game/m_mark_room_ovl.c b/src/game/m_mark_room_ovl.c
+index 3d9ddfbb..370394a0 100644
+--- a/src/game/m_mark_room_ovl.c
++++ b/src/game/m_mark_room_ovl.c
+@@ -3677,6 +3677,13 @@ extern int mMkRm_MarkRoomOvl(int player_no) {
+ 
+         mMkRm_SendMarkLetter(house, points, house->size_info.size, series_name, base_recommendation,
+                              theme_recommendation);
++#ifdef NOOK_LINK
++        {
++            /* achievements: the Happy Room Academy's score */
++            extern void web_ach_hra(int points);
++            web_ach_hra(points);
++        }
++#endif
+ 
+         return points;
+     }
+diff --git a/src/game/m_play.c b/src/game/m_play.c
+index cc859d62..903274c6 100644
+--- a/src/game/m_play.c
++++ b/src/game/m_play.c
+@@ -553,7 +553,20 @@ static void Game_play_move(GAME* game) {
+ #ifdef TARGET_PC
+     {
+         extern int g_pc_paused;
++#ifdef NOOK_LINK
++        /* in the shared town the game goes on behind the menu (the menu still takes the buttons): friends keep
++         * playing and seeing this player */
++        extern int nook_town_on(void);
++        if (g_pc_paused && !nook_town_on()) return;
++#else
+         if (g_pc_paused) return;
++#endif
++    }
++#endif
++#ifdef NOOK_LINK
++    {
++        extern void web_town_move(GAME_PLAY * play);
++        web_town_move(play); /* the shared town: the other players, the ground */
+     }
+ #endif
+ 
+diff --git a/src/game/m_player_call.c b/src/game/m_player_call.c
+index edc67413..8b44e1cb 100644
+--- a/src/game/m_player_call.c
++++ b/src/game/m_player_call.c
+@@ -72,4 +72,10 @@ static void Player_actor_draw_call(ACTOR* actor, GAME* game) {
+ 
+     load_player(&play->submenu);
+     Player_actor_draw_func(actor, game);
++#ifdef NOOK_LINK
++    {
++        extern void web_town_draw(GAME * game);
++        web_town_draw(game); /* the other players in the shared town */
++    }
++#endif
+ }
+diff --git a/src/game/m_player_common.c_inc b/src/game/m_player_common.c_inc
+index 2974a1f5..1292f1f7 100644
+--- a/src/game/m_player_common.c_inc
++++ b/src/game/m_player_common.c_inc
+@@ -6806,6 +6806,17 @@ static int Player_actor_Check_NecessaryDoorKnock(ACTOR* actorx) {
+                 return TRUE;
+             } else {
+                 int arrange_idx = item - HOUSE0;
++#ifdef NOOK_LINK
++                {
++                    /* the shared town (benpaq's wish): friends walk into each other's houses, in their own town or
++                     * off the train in another one; an empty house stays shut */
++                    extern int nook_town_on(void);
++                    if (nook_town_on() && arrange_idx >= 0 && arrange_idx < PLAYER_NUM &&
++                        mPr_NullCheckPersonalID(&Save_Get(homes[arrange_idx]).ownerID) == FALSE) {
++                        return FALSE;
++                    }
++                }
++#endif
+ 
+                 if (mLd_PlayerManKindCheck() == FALSE) {
+                     if (arrange_idx != mHS_get_arrange_idx(Common_Get(player_no))) {
+diff --git a/src/game/m_player_lib.c b/src/game/m_player_lib.c
+index e1d2aa60..a69fea47 100644
+--- a/src/game/m_player_lib.c
++++ b/src/game/m_player_lib.c
+@@ -1003,6 +1003,13 @@ static u32 mPlib_Get_UseFaceTexRom_p_common(int sex, int face_type, int swell, i
+     return base_address + idx * 0xE20;
+ }
+ 
++#ifdef NOOK_LINK
++/* web/src/web_town.c: the face of another player (the shared town draws the others) */
++u32 mPlib_web_face_tex_rom(int sex, int face) {
++    return mPlib_Get_UseFaceTexRom_p_common(sex, face, FALSE, FALSE);
++}
++#endif
++
+ static u32 mPlib_Get_UseFaceTexRom_p(void) {
+     return mPlib_Get_UseFaceTexRom_p_common(Now_Private->gender, Now_Private->face, Common_Get(player_bee_swell_flag),
+                                             Common_Get(player_decoy_flag));
+diff --git a/src/game/m_player_main_get_scoop.c_inc b/src/game/m_player_main_get_scoop.c_inc
+index d7c11c40..42a69189 100644
+--- a/src/game/m_player_main_get_scoop.c_inc
++++ b/src/game/m_player_main_get_scoop.c_inc
+@@ -45,6 +45,13 @@ static void Player_actor_setup_main_Get_scoop(ACTOR* actor, GAME* game) {
+     Common_Get(clip).bg_item_clip->dig_hole_effect_entry_proc(fg_item, &req_scoop->dig_pos, 12, 40);
+ 
+     if (free_space >= 0) {
++#ifdef NOOK_LINK
++        {
++            /* achievements: a gyroid dug up */
++            extern void web_ach_event(int kind);
++            if (IS_ITEM_HANIWA(item)) web_ach_event(4);
++        }
++#endif
+         Player_actor_putin_item(free_space, item, NULL);
+         main_scoop->success_flag = TRUE;
+     } else {
+diff --git a/src/game/m_post_office.c b/src/game/m_post_office.c
+index ca6f97d7..c7789834 100644
+--- a/src/game/m_post_office.c
++++ b/src/game/m_post_office.c
+@@ -513,7 +513,7 @@ extern void mPO_business_proc(GAME_PLAY* play) {
+     }
+ }
+ 
+-extern void mPO_first_work() {
++extern void mPO_first_work(void* unused) {
+     lbRTC_time_c* time = &Save_Get(save_check).time;
+     if (mTM_AreTimesEqual(time, &mTM_rtcTime_clear_code) == FALSE && lbRTC_IsOverRTC(time) == FALSE) {
+         Common_Set(force_mail_delivery_flag, TRUE);
+diff --git a/src/lb_rtc.c b/src/lb_rtc.c
+index bd7455d4..f5db161f 100644
+--- a/src/lb_rtc.c
++++ b/src/lb_rtc.c
+@@ -70,8 +70,20 @@ static BOOL l_lbRTC_IsSampled;
+  *
+  * @return OSTime representing the current hardware time in ticks.
+  */
++#ifdef NOOK_LINK
++#ifdef __EMSCRIPTEN__
++#include <emscripten.h>
++#else
++#define EMSCRIPTEN_KEEPALIVE
++#endif
++/* the shared town's clock (the page): every friend's game in a town runs on the same time, the town's own */
++static OSTime l_web_clock_offset;
++EMSCRIPTEN_KEEPALIVE void web_set_clock(int seconds) { l_web_clock_offset = (OSTime)seconds * (OSTime)OS_TIMER_CLOCK; }
++#endif
+ static OSTime lbRTC_GetHardTime() {
+-#ifdef TARGET_PC
++#ifdef NOOK_LINK
++  return OSGetSystemTime() + l_web_clock_offset;
++#elif defined(TARGET_PC)
+   return OSGetSystemTime();
+ #else
+   return OSGetTime();
+diff --git a/src/static/jaudio_NES/internal/effect.c b/src/static/jaudio_NES/internal/effect.c
+index a8115287..b63a2148 100644
+--- a/src/static/jaudio_NES/internal/effect.c
++++ b/src/static/jaudio_NES/internal/effect.c
+@@ -12,6 +12,41 @@
+ #include "jaudio_NES/audioheaders.h"
+ #include <dolphin/os.h>
+ 
++#ifdef NOOK_LINK
++#ifdef __EMSCRIPTEN__
++#include <emscripten.h>
++#else
++#define EMSCRIPTEN_KEEPALIVE
++#endif
++/* The browser page's volume sliders: music (the two BGM groups) and sound effects (everything else), on top of the
++ * game's own volumes; the master volume is the PC port's own (pc_audio.c). */
++static f32 web_group_gain[AUDIO_GROUP_MAX] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
++static int web_gain_gen = 1;
++static int web_gain_seen[AUDIO_GROUP_MAX];
++extern void pc_audio_set_master_volume(int volume);
++/* music and sound effects (the game's own settings call it as they change) */
++void web_apply_group_volume(int music, int sfx) {
++    int i;
++    for (i = 0; i < AUDIO_GROUP_MAX; i++) {
++        int v = (i == 1 || i == 3) ? music : sfx;
++        web_group_gain[i] = (v < 0 ? 0 : v > 100 ? 100 : v) / 100.0f;
++    }
++    web_gain_gen++;
++}
++/* the page's sliders: into the game's settings (so its own Audio menu shows the same), which apply them */
++extern void web_settings_set_volume(int master, int music, int sfx);
++extern int web_settings_get_volume(void);
++static int web_clamp100(int v) { return v < 0 ? 0 : v > 100 ? 100 : v; }
++EMSCRIPTEN_KEEPALIVE void web_set_volume(int master, int music, int sfx) {
++    master = web_clamp100(master); music = web_clamp100(music); sfx = web_clamp100(sfx);
++    web_apply_group_volume(music, sfx);
++    pc_audio_set_master_volume(master);
++    web_settings_set_volume(master, music, sfx);
++}
++/* for the page: master | music << 8 | sfx << 16, as the game's settings have them now */
++EMSCRIPTEN_KEEPALIVE int web_get_volume(void) { return web_settings_get_volume(); }
++#endif
++
+ static void __Nas_CallWaveProcess_Sub(sub* subtrack, s32 recalc_vol, s32 apply_bend) {
+     f32 vol;
+     f32 freqScale;
+@@ -102,9 +137,23 @@ extern void Nas_MainCtrl(group* group) {
+         }
+     }
+ 
++#ifdef NOOK_LINK
++    {
++        int gi = (int)(group - AG.groups);
++        if (gi >= 0 && gi < AUDIO_GROUP_MAX && web_gain_seen[gi] != web_gain_gen) {
++            web_gain_seen[gi] = web_gain_gen;
++            group->flags.recalculate_volume = TRUE;
++        }
++        if (group->flags.recalculate_volume) {
++            group->applied_fade_volume = group->fade_volume * group->fade_volume_scale *
++                                         (gi >= 0 && gi < AUDIO_GROUP_MAX ? web_group_gain[gi] : 1.0f);
++        }
++    }
++#else
+     if (group->flags.recalculate_volume) {
+         group->applied_fade_volume = group->fade_volume * group->fade_volume_scale;
+     }
++#endif
+ 
+     for (i = 0; i < NA_GROUP_NUM; i++) {
+         if (group->subtracks[i]->enabled == TRUE) {
+diff --git a/src/static/jaudio_NES/internal/os.c b/src/static/jaudio_NES/internal/os.c
+index 541a1c4f..1212b051 100644
+--- a/src/static/jaudio_NES/internal/os.c
++++ b/src/static/jaudio_NES/internal/os.c
+@@ -5,6 +5,9 @@
+ 
+ #ifdef TARGET_PC
+ #include <SDL3/SDL.h>
++#ifdef __EMSCRIPTEN__
++#include "libc64/sleep.h"
++#endif
+ static SDL_Mutex* z_mq_mutex = NULL;
+ 
+ void pc_audio_mq_init(void) {
+@@ -80,7 +83,11 @@ extern s32 Z_osRecvMesg(OSMesgQueue* mq, OSMesg* msg, s32 flags) {
+         /* On PC with threading, spin-wait with mutex release */
+         while (!mq->validCount) {
+             if (z_mq_mutex) SDL_UnlockMutex(z_mq_mutex);
++#ifdef __EMSCRIPTEN__
++            msleep(1); /* lets the other game threads and the page run */
++#else
+             SDL_Delay(1);
++#endif
+             if (z_mq_mutex) SDL_LockMutex(z_mq_mutex);
+         }
+ #else
+diff --git a/src/static/libc64/qrand.c b/src/static/libc64/qrand.c
+index 32c58a65..f1e0556c 100644
+--- a/src/static/libc64/qrand.c
++++ b/src/static/libc64/qrand.c
+@@ -8,6 +8,8 @@ u32 qrand(void){
+     return __qrand_idum;
+ }
+ 
++u32 qrand_state(void) { return __qrand_idum; }
++
+ void sqrand(u32 seed){
+     __qrand_idum = seed;
+ }
