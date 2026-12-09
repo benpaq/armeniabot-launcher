@@ -1,2 +1,5 @@
-New game: Gold Guy Drop, a falling-block game with a leaderboard for everyone on the bot. Turn your phone sideways to play; it has on-screen buttons.
-Your Gold Guy Drop save and scores are the same ones as on Discord, the web and the PC app.
+New: PokéRogue plays in the Android app. Its touch screen sits under the game, the game fills the whole screen while you play, and the screen stays on.
+Your phone's Back button is the game's B. The game's "‹ Library" button takes you back to the library.
+PokéRogue's pictures and sounds are kept on your phone once the game has used them, so later starts are faster and use less data.
+Your PokéRogue saves are the same ones as on Discord, the web and the PC app.
+Fixed: a game made ready in a new build of the app (like Gold Guy Drop) showed "Not available yet" until the online list had it too.

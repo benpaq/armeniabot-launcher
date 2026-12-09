@@ -14,6 +14,7 @@ const { createCrystal } = require('./crystal');
 const { createCreator } = require('./creator');
 const { createBoundless } = require('./boundless');
 const { createDrop } = require('./drop');
+const { createRogue } = require('./rogue');
 
 // where the engine and the native layers are: inside the installed app (resources\native), or the repo's own
 // native\ folder when the app runs from its source (npm start; ARMENIABOT_LOVE for a LÖVE somewhere else)
@@ -56,17 +57,23 @@ function encodeFrame(nativeImage, rgba, width, height) {
   return 'data:image/jpeg;base64,' + img.toJPEG(80).toString('base64');
 }
 
-const PORTS = ['crystal', 'creator', 'boundless', 'drop'];
+const PORTS = ['crystal', 'creator', 'boundless', 'drop', 'rogue'];
 // ports that are plain LÖVE games already and need no native layer of the app's (native/<id>)
 const NO_LAYER = new Set(['drop']);
+// ports that are web games at heart (no LÖVE): the game installed on this PC in a window of its own (rogue.js)
+const WINDOW_PORTS = new Set(['rogue']);
+// what the library says about how such a port runs (state(id).nativeNote; the library's PORT line)
+const NOTES = {
+  rogue: 'PORT: installed on this PC and opening in a window of its own. PokéRogue is a web game at heart, so it runs on the app\'s built-in engine, but its pictures and sounds are kept on this PC, so it starts fast.'
+};
 const ROM_FILTER = {
   crystal: { title: 'Pick your Pokémon Crystal ROM', filters: [{ name: 'Pokémon Crystal (.gbc, or a .zip with it)', extensions: ['gbc', 'gb', 'zip'] }] },
   creator: { title: 'Pick your Pokémon Emerald ROM', filters: [{ name: 'Pokémon Emerald (.gba, or a .zip with it)', extensions: ['gba', 'zip'] }] },
   boundless: { title: 'Pick a ROM', filters: [{ name: 'Game Boy Advance ROM (.gba, or a .zip with it)', extensions: ['gba', 'zip'] }] }
 };
 
-function createNative({ app, net, nativeImage, dialog, shell, roms, server, userAgent, getWindow, send, BrowserWindow, ipcMain, log = console }) {
-  const has = id => PORTS.includes(id) && fs.existsSync(loveExe(app)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
+function createNative({ app, net, nativeImage, dialog, shell, roms, server, userAgent, getWindow, send, BrowserWindow, ipcMain, session, log = console }) {
+  const has = id => PORTS.includes(id) && (WINDOW_PORTS.has(id) || fs.existsSync(loveExe(app))) && (NO_LAYER.has(id) || WINDOW_PORTS.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
     && fs.existsSync(path.join(nativeRoot(app), 'common', 'native', 'init.lua'))));
   const shims = id => [path.join(nativeRoot(app), 'common'), path.join(nativeRoot(app), id)];
   const dataRoot = path.join(app.getPath('userData'), 'native');
@@ -138,6 +145,15 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       runtime: () => ({ exe: loveExe(app), args: [] }),
       saveRoot: () => path.join(app.getPath('appData'), process.platform === 'win32' || process.platform === 'darwin' ? 'LOVE' : 'love'),
       emit, log
+    }),
+    // PokéRogue (app build 24): the bot's PokéRogue page in a window of its own, its files kept on this PC (rogue.js)
+    rogue: createRogue({
+      server, session, BrowserWindow, shell,
+      dataDir: path.join(dataRoot, 'rogue'),
+      preload: path.join(__dirname, 'rogue-preload.js'),
+      // (the game's own icon, once its files are on this PC)
+      icon: () => { const f = path.join(dataRoot, 'rogue', 'files', 'logo512.png'); return fs.existsSync(f) ? f : path.join(__dirname, '..', 'icon.png'); },
+      emit, log
     })
   };
 
@@ -179,9 +195,15 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     for (const ch of ['start', 'go', 'view', 'buttons', 'close']) {
       ipcMain.on(`boundless:${ch}`, (e, ...a) => { if (from(e)) games.boundless.ipc(ch, ...a); });
     }
+    // (and only PokéRogue's own window on these)
+    ipcMain.on('rogue:token', e => { e.returnValue = games.rogue.owns(e.sender) ? games.rogue.ipc('token') : ''; });
+    for (const ch of ['ach', 'library', 'fullscreen']) {
+      ipcMain.on(`rogue:${ch}`, (e, a) => { if (games.rogue.owns(e.sender)) games.rogue.ipc(ch, a); });
+    }
   }
   return {
     has,
+    note: id => NOTES[id] || '',
     async launch(id, o) {
       if (!has(id)) throw new Error('This game has no native port in this app.');
       return games[id].launch({ ticket: o && o.ticket, channel: (o && o.channel) || '' });
@@ -196,4 +218,4 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
   };
 }
 
-module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, nativeRoot, PORTS, NO_LAYER };
+module.exports = { createNative, rgba24, decodeImage, encodeFrame, loveExe, nativeRoot, PORTS, NO_LAYER, WINDOW_PORTS, NOTES };
