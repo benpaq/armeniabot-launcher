@@ -1,0 +1,451 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index bcca487..b17b6fc 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -5,7 +5,12 @@ if (APPLE)
+ endif()
+ set(CMAKE_C_STANDARD 11)
+ set(CMAKE_CXX_STANDARD 20)
+-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
++if (EMSCRIPTEN)
++    # LLVM miscompiles some PIC direct calls on wasm (call with a GOT global index).
++    set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
++else ()
++    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
++endif ()
+ 
+ option(AURORA_RVL "Use Wii (Revolution) SDK behavior" OFF)
+ option(AURORA_ENABLE_GX "Enable GX implementation and WebGPU renderer" ON)
+diff --git a/cmake/aurora_core.cmake b/cmake/aurora_core.cmake
+index bdc3d0e..8a0f52f 100644
+--- a/cmake/aurora_core.cmake
++++ b/cmake/aurora_core.cmake
+@@ -87,7 +87,7 @@ if (AURORA_ENABLE_RMLUI)
+ endif ()
+ 
+ if (AURORA_ENABLE_GX)
+-    target_compile_definitions(aurora_core PUBLIC AURORA_ENABLE_GX WEBGPU_DAWN)
++    target_compile_definitions(aurora_core PUBLIC AURORA_ENABLE_GX $<$<NOT:$<BOOL:${EMSCRIPTEN}>>:WEBGPU_DAWN>)
+     target_sources(aurora_core PRIVATE
+             lib/webgpu/gpu.cpp
+             lib/webgpu/gpu_cache.cpp
+diff --git a/cmake/aurora_gx.cmake b/cmake/aurora_gx.cmake
+index a4adc13..4d84358 100644
+--- a/cmake/aurora_gx.cmake
++++ b/cmake/aurora_gx.cmake
+@@ -58,7 +58,9 @@ set_target_properties(aurora_gx PROPERTIES FOLDER "aurora")
+ 
+ target_link_libraries(aurora_gx PUBLIC aurora::core dawn::webgpu_dawn xxHash::xxhash)
+ target_link_libraries(aurora_gx PRIVATE absl::btree absl::flat_hash_map sqlite3 Tracy::TracyClient PNG::PNG)
+-target_compile_definitions(aurora_gx PRIVATE WEBGPU_DAWN)
++if (NOT EMSCRIPTEN)
++  target_compile_definitions(aurora_gx PRIVATE WEBGPU_DAWN)
++endif ()
+ 
+ if (AURORA_ENABLE_RMLUI)
+     target_sources(aurora_gx PRIVATE
+diff --git a/extern/CMakeLists.txt b/extern/CMakeLists.txt
+index f071f55..bee6256 100644
+--- a/extern/CMakeLists.txt
++++ b/extern/CMakeLists.txt
+@@ -125,6 +125,9 @@ if (AURORA_ENABLE_GX)
+   endif ()
+   if (NOT TARGET ZLIB::ZLIB)
+     message(STATUS "aurora: Fetching zlib")
++    if (EMSCRIPTEN)
++      set(BUILD_SHARED_LIBS OFF) # web: static only (xxhash's block above unsets the cache value)
++    endif ()
+     set(ZLIB_BUILD_SHARED ${_USE_SHARED} CACHE BOOL "Enable building zlib shared library" FORCE)
+     set(ZLIB_BUILD_TESTING OFF CACHE BOOL "Enable Zlib Examples as tests" FORCE)
+     set(ZLIB_INSTALL OFF CACHE BOOL "Enable installation of zlib" FORCE)
+diff --git a/lib/aurora.cpp b/lib/aurora.cpp
+index 0806828..795437c 100644
+--- a/lib/aurora.cpp
++++ b/lib/aurora.cpp
+@@ -50,6 +50,9 @@ using webgpu::g_device;
+ using webgpu::g_queue;
+ 
+ gx::fifo::ProcessingMode to_fifo_processing_mode(AuroraGxProcessingMode mode) noexcept {
++#ifdef __EMSCRIPTEN__
++  return gx::fifo::ProcessingMode::Inline; // no threads in the browser build
++#endif
+   switch (mode) {
+   case GX_PROCESSING_INLINE:
+     return gx::fifo::ProcessingMode::Inline;
+diff --git a/lib/dawn/BackendBinding.cpp b/lib/dawn/BackendBinding.cpp
+index 43303f4..ee90bfa 100644
+--- a/lib/dawn/BackendBinding.cpp
++++ b/lib/dawn/BackendBinding.cpp
+@@ -17,7 +17,13 @@ std::shared_ptr<wgpu::ChainedStruct> SetupWindowAndGetSurfaceDescriptorCocoa(SDL
+ std::shared_ptr<wgpu::ChainedStruct> SetupNativeViewAndGetSurfaceDescriptorCocoa(void* view, float scale);
+ 
+ std::shared_ptr<wgpu::ChainedStruct> SetupWindowAndGetSurfaceDescriptor(SDL_Window* window) {
+-#if defined(SDL_PLATFORM_MACOS) || defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_TVOS)
++#if defined(__EMSCRIPTEN__)
++  // Web: SDL draws into the page's #canvas.
++  (void)window;
++  auto desc = std::make_shared<wgpu::EmscriptenSurfaceSourceCanvasHTMLSelector>();
++  desc->selector = "#canvas";
++  return std::move(desc);
++#elif defined(SDL_PLATFORM_MACOS) || defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_TVOS)
+   return SetupWindowAndGetSurfaceDescriptorCocoa(window);
+ #else
+   const auto props = SDL_GetWindowProperties(window);
+diff --git a/lib/dolphin/dvd/dvd.cpp b/lib/dolphin/dvd/dvd.cpp
+index be7b040..2996430 100644
+--- a/lib/dolphin/dvd/dvd.cpp
++++ b/lib/dolphin/dvd/dvd.cpp
+@@ -339,6 +339,9 @@ public:
+   ~DvdWorker() { stop(); }
+ 
+   void start() {
++#ifdef __EMSCRIPTEN__
++    return; // no threads in the browser build: reads finish inline from the in-memory disc
++#endif
+     std::lock_guard lk{m_mutex};
+     if (m_running) {
+       return;
+diff --git a/lib/gfx/frame.cpp b/lib/gfx/frame.cpp
+index 82e25ea..1a9fd4c 100644
+--- a/lib/gfx/frame.cpp
++++ b/lib/gfx/frame.cpp
+@@ -175,11 +175,21 @@ void enqueue_process_events() {
+   });
+ }
+ 
++#ifdef __EMSCRIPTEN__
++extern "C" void web_sleep_ms(double ms);
++#endif
++
+ void wait_for_gpu_progress(std::chrono::nanoseconds sleepDuration) {
+   if (render_worker::is_idle()) {
+     enqueue_process_events();
+   }
++#ifdef __EMSCRIPTEN__
++  // GPU callbacks arrive from the browser's event loop, so let it run instead of spinning.
++  (void)sleepDuration;
++  web_sleep_ms(0);
++#else
+   std::this_thread::sleep_for(sleepDuration);
++#endif
+ }
+ 
+ void pace_frame_start() {
+diff --git a/lib/gfx/pipeline_cache.cpp b/lib/gfx/pipeline_cache.cpp
+index 46a9903..e1baaa6 100644
+--- a/lib/gfx/pipeline_cache.cpp
++++ b/lib/gfx/pipeline_cache.cpp
+@@ -1137,7 +1137,11 @@ void rebuild_pipeline_cache() {
+ }
+ 
+ void initialize_pipeline_cache() {
++#ifdef __EMSCRIPTEN__
++  g_pipelineCacheBroken = true; // the browser compiles its own pipelines; no on-disk cache or writer thread
++#else
+   g_pipelineCacheBroken = false;
++#endif
+   g_pipelineCacheWriterStop = false;
+   g_pipelineThreadEnd = false;
+   g_gpuCachePrunePending = false;
+diff --git a/lib/gfx/present_target.cpp b/lib/gfx/present_target.cpp
+index ee33ca3..50326cc 100644
+--- a/lib/gfx/present_target.cpp
++++ b/lib/gfx/present_target.cpp
+@@ -96,8 +96,17 @@ PresentTargetId create_present_target(PresentTargetDesc&& desc) {
+   }
+ 
+   wgpu::SurfaceCapabilities caps;
+-  if (desc.surface.GetCapabilities(webgpu::g_adapter, &caps) != wgpu::Status::Success || !caps.formatCount ||
+-      !caps.presentModeCount || !caps.alphaModeCount || (caps.usages & desc.usage) != desc.usage ||
++  const bool capsOk = desc.surface.GetCapabilities(webgpu::g_adapter, &caps) == wgpu::Status::Success;
++  wgpu::TextureUsage usages = caps.usages;
++#ifdef __EMSCRIPTEN__
++  // emdawnwebgpu leaves usages unset; a browser canvas allows these.
++  if (capsOk && usages == wgpu::TextureUsage::None) {
++    usages = wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::CopySrc | wgpu::TextureUsage::CopyDst |
++             wgpu::TextureUsage::TextureBinding;
++  }
++#endif
++  if (!capsOk || !caps.formatCount ||
++      !caps.presentModeCount || !caps.alphaModeCount || (usages & desc.usage) != desc.usage ||
+       (desc.usage & wgpu::TextureUsage::RenderAttachment) == wgpu::TextureUsage::None) {
+     Log.warn("create_present_target: surface is incompatible with the active adapter");
+     return InvalidPresentTarget;
+@@ -407,7 +416,12 @@ void submit(const Request& request) {
+   wgpu::ConvertibleStatus status = wgpu::Status::Error;
+   {
+     ZoneScopedN("Present");
++#ifdef __EMSCRIPTEN__
++    // The browser shows the canvas when control returns to it (the frame wait).
++    status = wgpu::Status::Success;
++#else
+     status = target.surface.Present();
++#endif
+   }
+   if (status) {
+     target.status = PresentTargetStatus::Ready;
+diff --git a/lib/gfx/render_worker.cpp b/lib/gfx/render_worker.cpp
+index 85783b6..895a7c5 100644
+--- a/lib/gfx/render_worker.cpp
++++ b/lib/gfx/render_worker.cpp
+@@ -191,6 +191,9 @@ size_t FrameSlotPool::free_count() const {
+ }
+ 
+ void initialize() {
++#ifdef __EMSCRIPTEN__
++  return; // no threads in the browser build: work items run inline
++#endif
+   if (g_running.exchange(true, std::memory_order_acq_rel)) {
+     return;
+   }
+@@ -266,7 +269,13 @@ void synchronize() {
+   sync->cv.wait(lock, [&] { return sync->complete; });
+ }
+ 
+-bool is_worker_thread() noexcept { return g_workerThreadId == std::this_thread::get_id(); }
++bool is_worker_thread() noexcept {
++#ifdef __EMSCRIPTEN__
++  return true; // one thread: the caller is the render worker
++#else
++  return g_workerThreadId == std::this_thread::get_id();
++#endif
++}
+ 
+ bool is_idle() noexcept { return g_pendingItems.load(std::memory_order_acquire) == 0; }
+ 
+diff --git a/lib/gfx/texture_replacement.cpp b/lib/gfx/texture_replacement.cpp
+index 03dda46..5041d6a 100644
+--- a/lib/gfx/texture_replacement.cpp
++++ b/lib/gfx/texture_replacement.cpp
+@@ -1,3 +1,4 @@
++#include <cstdio>
+ #include "texture_replacement.hpp"
+ 
+ #include "../io.hpp"
+@@ -462,7 +463,7 @@ bool remove_mipmaps(gfx::ConvertedTexture& texture) noexcept {
+     return false;
+   }
+ 
+-  ByteBuffer data{size};
++  ByteBuffer data{static_cast<size_t>(size)};
+   std::memcpy(data.data(), texture.data.data(), size);
+   texture.mips = 1;
+   texture.data = std::move(data);
+@@ -685,7 +686,7 @@ std::optional<gfx::ConvertedTexture> load_encoded_replacement(Source&& src) noex
+     return std::nullopt;
+   }
+ 
+-  ByteBuffer blob{n};
++  ByteBuffer blob{static_cast<size_t>(n)};
+   uint8_t* const dst = blob.data();
+   uint64_t o = 0;
+   const auto append = [&](const ByteBuffer& d) noexcept -> bool {
+@@ -717,7 +718,21 @@ std::optional<gfx::ConvertedTexture> load_encoded_replacement(Source&& src) noex
+   };
+ }
+ 
++#ifdef NOOK_NATIVE_LINK
++// armeniabot Activities app: the HD pack's pictures start as empty placeholders (the app lists the pack); the first
++// time the game needs one, the app gets it from the bot and keeps it (this waits on a texture worker, up to 20 s)
++extern "C" int nook_tex_fetch(const char* path);
++#endif
+ std::optional<gfx::ConvertedTexture> load_file_replacement(const EntryLoadSnapshot& entry) noexcept {
++#ifdef NOOK_NATIVE_LINK
++  {
++    std::error_code ec;
++    const auto size = std::filesystem::file_size(entry.path, ec);
++    if (ec || size <= 1) {
++      if (!nook_tex_fetch(io::fs_path_to_string(entry.path).c_str())) return std::nullopt;
++    }
++  }
++#endif
+   return load_encoded_replacement(FileTextureSource{.path = entry.path});
+ }
+ 
+@@ -835,6 +850,9 @@ void start_worker_pool() {
+   if constexpr (!gx::texture::AsyncTextureReplacements) {
+     return;
+   }
++#ifdef __EMSCRIPTEN__
++  return; // no threads: web_pump_jobs() runs the jobs each frame
++#endif
+   std::lock_guard lock{s_jobMutex};
+   if (!s_workers.empty()) {
+     return;
+@@ -905,6 +923,9 @@ void queue_thumbnail_load(const EntryLoadSnapshot& entry) {
+   if (!is_dds_entry(entry)) {
+     return;
+   }
++#if defined(__EMSCRIPTEN__) || defined(NOOK_NATIVE_LINK)
++  return; // the browser build loads full textures only (a thumbnail would need the whole file anyway)
++#endif
+   start_worker_pool();
+   std::lock_guard lock{s_jobMutex};
+   if (!s_pendingThumbnailLoads.insert(entry.id).second) {
+@@ -1706,10 +1727,71 @@ void shutdown() noexcept {
+   stop_worker_pool();
+ }
+ 
++#ifdef __EMSCRIPTEN__
++extern "C" void nook_tex_fetch_js(const char* path);
++
++namespace {
++std::deque<LoadJob> s_webWaiting;
++
++// The browser build has no worker threads. Texture files start out as empty placeholders (the page made them from
++// the pack's list); a job whose file is still empty asks the page to fetch it and waits. Files that have arrived
++// are loaded here, a few per frame, and emptied again once loaded (the page keeps them in its own cache).
++void web_pump_jobs() {
++  std::deque<LoadJob> jobs;
++  {
++    std::lock_guard lock{s_jobMutex};
++    for (auto& job : s_highPriorityJobs) jobs.push_back(std::move(job));
++    for (auto& job : s_lowPriorityJobs) jobs.push_back(std::move(job));
++    s_highPriorityJobs.clear();
++    s_lowPriorityJobs.clear();
++  }
++  for (auto& job : s_webWaiting) jobs.push_back(std::move(job));
++  s_webWaiting.clear();
++
++  int loads = 0;
++  for (auto& job : jobs) {
++    if (job.tier == Tier::Thumbnail) {
++      std::lock_guard lock{s_jobMutex};
++      s_pendingThumbnailLoads.erase(job.entry.id);
++      continue;
++    }
++    {
++      std::lock_guard lock{s_jobMutex};
++      if (!s_pendingFullLoads.contains(job.entry.id)) continue; // cancelled
++    }
++    std::optional<gfx::ConvertedTexture> texture;
++    if (job.entry.kind == EntryKind::File) {
++      std::error_code ec;
++      const auto size = std::filesystem::file_size(job.entry.path, ec);
++      if (ec || size == 0) {
++        nook_tex_fetch_js(io::fs_path_to_string(job.entry.path).c_str());
++        s_webWaiting.push_back(std::move(job));
++        continue;
++      }
++      if (loads >= 6) {
++        s_webWaiting.push_back(std::move(job));
++        continue;
++      }
++      ++loads;
++      texture = load_file_replacement(job.entry);
++      std::filesystem::resize_file(job.entry.path, 0, ec);
++    } else if (job.entry.kind == EntryKind::Virtual) {
++      texture = load_virtual_replacement(job.entry);
++    }
++    std::lock_guard lock{s_jobMutex};
++    s_workerCompletions.push_back({.tier = job.tier, .entry = std::move(job.entry), .texture = std::move(texture)});
++  }
++}
++} // namespace
++#endif
++
+ StreamingStats process_streaming() noexcept {
+   if constexpr (!gx::texture::AsyncTextureReplacements) {
+     return {};
+   }
++#ifdef __EMSCRIPTEN__
++  web_pump_jobs();
++#endif
+ 
+   std::vector<LoadCompletion> thumbnails;
+   {
+diff --git a/lib/gx/texture.hpp b/lib/gx/texture.hpp
+index 4e06da3..947028d 100644
+--- a/lib/gx/texture.hpp
++++ b/lib/gx/texture.hpp
+@@ -32,7 +32,7 @@ const TextureStats& texture_stats() noexcept;
+ namespace texture {
+ constexpr uint64_t ContentCacheBudgetBytes = 128ull * 1024ull * 1024ull;
+ constexpr uint64_t ObjectCacheIdleFrames = 600;
+-constexpr bool AsyncTextureReplacements = true;
++constexpr bool AsyncTextureReplacements = true; // in the browser build the page fetches files and loads run per frame
+ constexpr uint32_t ReplacementThumbnailDim = 64;
+ constexpr uint64_t ReplacementPublishBudgetBytes = 12ull * 1024ull * 1024ull;
+ 
+diff --git a/lib/rmlui/pipeline.cpp b/lib/rmlui/pipeline.cpp
+index 82fcbcd..9f6b171 100644
+--- a/lib/rmlui/pipeline.cpp
++++ b/lib/rmlui/pipeline.cpp
+@@ -957,6 +957,9 @@ wgpu::RenderPipeline create_pipeline(const PipelineConfig& config) {
+     };
+     depthStencilState = {
+         .format = stencilFormat,
++        // Explicit for browsers: a stencil-only format must not ask for depth writes.
++        .depthWriteEnabled = wgpu::OptionalBool::False,
++        .depthCompare = wgpu::CompareFunction::Always,
+         .stencilFront = face,
+         .stencilBack = face,
+         .stencilReadMask = 0xFF,
+diff --git a/lib/webgpu/gpu.cpp b/lib/webgpu/gpu.cpp
+index 97f886f..81fc8a1 100644
+--- a/lib/webgpu/gpu.cpp
++++ b/lib/webgpu/gpu.cpp
+@@ -29,9 +29,11 @@
+ #include "gpu_prof.hpp"
+ 
+ #ifdef WEBGPU_DAWN
++#ifndef __EMSCRIPTEN__
+ #include "../dawn/TracyPlatform.hpp"
+ #include <dawn/native/DawnNative.h>
+ #endif
++#endif
+ 
+ namespace aurora::webgpu {
+ static Module Log("aurora::gpu");
+@@ -66,6 +68,7 @@ static std::atomic_bool g_vsyncEnabled = true;
+ 
+ namespace {
+ 
++#ifndef __EMSCRIPTEN__
+ AuroraLogLevel wgpu_log_level(wgpu::LoggingType type) {
+   switch (type) {
+   case wgpu::LoggingType::Verbose:
+@@ -84,6 +87,7 @@ AuroraLogLevel wgpu_log_level(wgpu::LoggingType type) {
+ void wgpu_log(wgpu::LoggingType type, wgpu::StringView message) {
+   Log.report(wgpu_log_level(type), "WebGPU message: {}", message);
+ }
++#endif
+ 
+ constexpr std::string_view resampleShaderSource = R"(
+ struct Uniforms {
+@@ -748,7 +752,13 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+       return false;
+     }
+   }
++#ifdef __EMSCRIPTEN__
++  // The browser picks the GPU; a software adapter is better than none.
++  const wgpu::BackendType backend = wgpu::BackendType::Undefined;
++  allowCpu = true;
++#else
+   const wgpu::BackendType backend = to_wgpu_backend(auroraBackend);
++#endif
+   Log.info("Attempting to initialize {}", magic_enum::enum_name(backend));
+ #if 0
+   // D3D12's debug layer is very slow
+@@ -767,7 +777,11 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+   }
+   {
+     const wgpu::RequestAdapterOptions options{
++#ifdef __EMSCRIPTEN__
++        .featureLevel = wgpu::FeatureLevel::Core,
++#else
+         .featureLevel = wgpu::FeatureLevel::Compatibility,
++#endif
+         .powerPreference = wgpu::PowerPreference::HighPerformance,
+         .backendType = backend,
+         .compatibleSurface = startupSurface,
+@@ -993,7 +1007,9 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+     if (!g_device) {
+       return false;
+     }
++#ifndef __EMSCRIPTEN__
+     g_device.SetLoggingCallback(wgpu_log);
++#endif
+   }
+   g_queue = g_device.GetQueue();
+ 

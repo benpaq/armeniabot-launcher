@@ -1,11 +1,18 @@
 {
   "about": "What each build of the app brought, in plain words. Shown once after an update (changelog.js): every build newer than the one this PC had. Add the next build's entry here with its changes.",
   "builds": {
-    "32": [
+    "33": [
       "Mario Kart 64 is a native PORT now: PLAY opens the race room in a window of its own, and the race itself runs as SpaghettiKart built for Windows, not in a browser.",
       "PC racers and Discord or web racers race together in the same room, as before. The first time, the app downloads the PC version from the bot.",
       "The first time, Mario Kart 64 finds your ROM in the ROMs folder by itself (a .z64, .n64 or .v64, or a .zip with it inside), or you pick the file. Your solo save is on the bot, as on the web.",
       "Accelerate is Shift and brake is Ctrl on the keyboard, or use a controller. Alt+Enter switches between full screen and a window. Settings has \"Mario Kart 64: play the WEB version\" to go back to the old way."
+    ],
+    "32": [
+      "Animal Crossing is a native PORT now: PLAY opens the game as its own Windows program (Nookery, the PC port of the game), with no browser. The towns page is the same as on the web, in a window beside it.",
+      "Put your own Animal Crossing (USA) disc image in your ROMs folder and the app finds it, or pick it anywhere on this PC (.iso, .gcm, .nkit.iso, .rvz or .ciso). The game reads it right there; it is never copied and never leaves your PC.",
+      "Same three towns and the same train as Discord and the web: you see everyone, wherever they play from, with their names and Discord pictures over their heads. Your town saves go to the bot as always.",
+      "\"My own town\" is on the bot now too, so it's the same town on Discord, the web and this app (the newest copy wins).",
+      "HD pictures load the first time the game shows them and stay on your PC. F11 or Alt+Enter switch full screen. Settings has \"Animal Crossing: play the WEB version\" to go back to the old way."
     ],
     "31": [
       "Quest 64 is a native PORT now: PLAY opens it in its own window, and the N64 inside is a real PC program instead of the browser one.",

@@ -42,8 +42,11 @@ jobs:
           name: q64core
           path: native/quest64/bin
           retention-days: 7
+  # Animal Crossing's native program (nook-native.yml; kept in GitHub's cache, compiled only when its source changes)
+  nook:
+    uses: ./.github/workflows/nook-native.yml
   build:
-    needs: q64core
+    needs: [q64core, nook]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -64,6 +67,11 @@ jobs:
         with:
           name: q64core
           path: native/quest64/bin
+      - name: Get Animal Crossing's native program (the nook job)
+        uses: actions/download-artifact@v4
+        with:
+          name: nook-native
+          path: native/nook
       - name: Test
         env:
           Q64_REQUIRE: '1'

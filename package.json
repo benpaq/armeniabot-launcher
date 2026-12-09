@@ -99,6 +99,10 @@
           "ruffle.exe",
           "LICENSE.md"
         ]
+      },
+      {
+        "from": "native/nook",
+        "to": "native/nook"
       }
     ]
   },

@@ -19,7 +19,16 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.graphics.Outline;
+import android.graphics.Typeface;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewOutlineProvider;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
@@ -52,6 +61,9 @@ public class MainActivity extends Activity {
   private static final Pattern SIGN_IN = Pattern.compile("^((.+\\.)?discord\\.com|(.+\\.)?discordapp\\.com|(.+\\.)?hcaptcha\\.com)$");
 
   private WebView web;
+  // (a home screen shortcut) the game's picture over the library while the game opens, so it goes straight in
+  private View cover;
+  private long coverAt;
   private JavaScriptReplyProxy page;
   private ScriptHandler shim;
   // (2026-12-09) a game open in the library's frame (frame.js): full screen, the screen kept on, Back goes to the game
@@ -73,7 +85,9 @@ public class MainActivity extends Activity {
     super.onCreate(saved);
     web = new WebView(this);
     web.setBackgroundColor(0xFF101826);
-    setContentView(web);
+    FrameLayout root = new FrameLayout(this);
+    root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+    setContentView(root);
     WebSettings s = web.getSettings();
     s.setJavaScriptEnabled(true);
     s.setDomStorageEnabled(true);
@@ -103,6 +117,7 @@ public class MainActivity extends Activity {
     Games.refresh(this, changed -> { if (changed) runOnUiThread(this::gamesChanged); });
     ui.postDelayed(every, 6000);
     Reminder.schedule(this);
+    Shortcuts.sync(this);
     // the native ports (Procedural Crystal on LÖVE): what their games say goes to the page (window.armeniaNative.game.on)
     NativeGames.get(this).attach(this, ev -> {
       try { send(new JSONObject().put("event", "game").put("ev", ev)); } catch (Exception ignored) { /* fine */ }
@@ -141,6 +156,18 @@ public class MainActivity extends Activity {
     if (i.getBooleanExtra("test_reminder", false)) { i.removeExtra("test_reminder"); Reminder.show(this, false); }
     // (and the real path: ask the bot first, then show it unless today's Daily is finished)
     if (i.getBooleanExtra("test_reminder_check", false)) { i.removeExtra("test_reminder_check"); Reminder.checkThenShow(this, null); }
+    // (a test hook for the emulator screenshots: Android's "Add to home screen?" box for a game)
+    String pin = i.getStringExtra("test_pin");
+    if (pin != null) { i.removeExtra("test_pin"); addShortcut(pin, i.getStringExtra("test_pin_title"), null, null, why -> { if (why != null) Toast.makeText(this, why, Toast.LENGTH_LONG).show(); }); }
+    // (and a game's icon picture, "game:base64", as if the bot had cover art for it)
+    String art = i.getStringExtra("test_art");
+    if (art != null && art.indexOf(':') > 0) {
+      i.removeExtra("test_art");
+      try {
+        byte[] b = android.util.Base64.decode(art.substring(art.indexOf(':') + 1), android.util.Base64.DEFAULT);
+        Shortcuts.setArt(this, art.substring(0, art.indexOf(':')), android.graphics.BitmapFactory.decodeByteArray(b, 0, b.length));
+      } catch (Exception ignored) { /* a bad test picture */ }
+    }
     // (and for the native port: start Procedural Crystal with a made-up pass. The bot turns it down, so after its 70 s
     // of asking for the save the game plays this phone's own copy and stops at its ROM screen)
     String testCrystal = i.getStringExtra("test_crystal");
@@ -154,18 +181,103 @@ public class MainActivity extends Activity {
     String open = i.getStringExtra(EXTRA_OPEN);
     if (open == null) return;
     i.removeExtra(EXTRA_OPEN);
+    if (i.getBooleanExtra(Shortcuts.EXTRA_SHORTCUT, false)) {
+      i.removeExtra(Shortcuts.EXTRA_SHORTCUT);
+      Shortcuts.used(this, open);
+      showCover(open);
+    }
     pendingOpen = open;
-    if (pageReady) tryOpen(0);
+    busyTold = false;
+    openTry++;
+    if (pageReady) tryOpen(0, openTry);
   }
 
-  private void tryOpen(int n) {
-    if (pendingOpen == null) return;
+  private int openTry;
+  private boolean busyTold;
+
+  /**
+   * Open pendingOpen in the library once it can: signed in, and nothing else open on top. Tries every second for 3
+   * minutes (time to sign in with Discord first, or to leave the game that's open).
+   */
+  private void tryOpen(int n, int which) {
+    if (pendingOpen == null || which != openTry) return;
     String id = JSONObject.quote(pendingOpen);
-    web.evaluateJavascript("(function(){try{return !!(window.__armeniaLibrary&&__armeniaLibrary.play&&__armeniaLibrary.play(" + id + "))}catch(e){return false}})()",
-        r -> {
-          if ("true".equals(r) || n >= 30) pendingOpen = null;
-          else ui.postDelayed(() -> tryOpen(n + 1), 1000);
-        });
+    String js = "(function(){try{var L=window.__armeniaLibrary;if(!L||!L.play)return 'wait';"
+        + "var o=L.open&&L.open();if(o&&o.id===" + id + ")return 'ok';"
+        + "if(L.token&&!L.token())return 'signin';"
+        + "if(L.play(" + id + "))return 'ok';"
+        + "return o&&o.id&&o.id!=='library'?'busy:'+(o.title||o.id):'busy'}catch(e){return 'wait'}})()";
+    web.evaluateJavascript(js, r -> {
+      if (which != openTry) return;
+      String st = "";
+      try { st = new JSONArray("[" + r + "]").optString(0, ""); } catch (Exception ignored) { /* not yet */ }
+      if (st.equals("ok")) {
+        pendingOpen = null;
+        ui.postDelayed(this::hideCover, 900);     // (the game's own loading screen is up by then)
+        return;
+      }
+      if (st.startsWith("busy:") && !busyTold) {
+        busyTold = true;
+        hideCover();
+        Toast.makeText(this, st.substring(5) + " is open. Go back to the library and your shortcut's game opens.", Toast.LENGTH_LONG).show();
+      }
+      // signing in, or the library still loading: the library shows after a few seconds
+      if (cover != null && System.currentTimeMillis() - coverAt > 8000) hideCover();
+      if (n >= 180) { pendingOpen = null; hideCover(); }
+      else ui.postDelayed(() -> tryOpen(n + 1, which), 1000);
+    });
+  }
+
+  private int dp(float v) { return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics())); }
+
+  private void showCover(String game) {
+    hideCover();
+    String title = Shortcuts.title(this, game);
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setGravity(Gravity.CENTER);
+    box.setBackgroundColor(0xFF101826);
+    box.setClickable(true);
+    ImageView pic = new ImageView(this);
+    pic.setImageBitmap(Shortcuts.picture(this, game, title));
+    pic.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    pic.setOutlineProvider(new ViewOutlineProvider() {
+      @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(28)); }
+    });
+    pic.setClipToOutline(true);
+    box.addView(pic, new LinearLayout.LayoutParams(dp(136), dp(136)));
+    TextView name = new TextView(this);
+    name.setText(title);
+    name.setTextColor(0xFFFFFFFF);
+    name.setTypeface(Typeface.DEFAULT_BOLD);
+    name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+    name.setGravity(Gravity.CENTER);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+    lp.topMargin = dp(18);
+    box.addView(name, lp);
+    TextView sub = new TextView(this);
+    sub.setText("Opening…");
+    sub.setTextColor(0xFF8B98AD);
+    sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+    LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(-2, -2);
+    lp2.topMargin = dp(6);
+    box.addView(sub, lp2);
+    ((FrameLayout) web.getParent()).addView(box, new FrameLayout.LayoutParams(-1, -1));
+    cover = box;
+    coverAt = System.currentTimeMillis();
+    ui.postDelayed(() -> { if (cover == box) hideCover(); }, 20000);
+  }
+
+  private void hideCover() {
+    View c = cover;
+    if (c == null) return;
+    cover = null;
+    c.animate().alpha(0f).setDuration(250).withEndAction(() -> { if (c.getParent() != null) ((FrameLayout) c.getParent()).removeView(c); }).start();
+  }
+
+  /** The library's "Add to home screen" (and the test hook): Android's own box asks where it goes. */
+  private void addShortcut(String game, String title, String image, JSONObject colours, java.util.function.Consumer<String> done) {
+    Shortcuts.pin(this, game, title, image, colours, done);
   }
 
   // ---- window.armeniaNative (shim.js)
@@ -197,6 +309,7 @@ public class MainActivity extends Activity {
 
   private void gamesChanged() {
     registerShim();
+    Shortcuts.sync(this);
     try { send(new JSONObject().put("event", "games").put("games", Games.states(this))); } catch (Exception ignored) { /* fine */ }
   }
 
@@ -215,6 +328,22 @@ public class MainActivity extends Activity {
       case "update": updater.check(true); break;
       case "nativeGame": result = NativeGames.get(this).call(args.optString(0), args.optString(1), args); break;
       case "remindKey": Settings.setRemindKey(this, args.optString(0, null)); break;
+      // home screen shortcuts (Shortcuts.java): the bot's cover art for their icons, and the library's "Add to home screen"
+      case "covers": Shortcuts.setCovers(this, args.optJSONObject(0)); break;
+      case "pinned": result = new JSONArray(Shortcuts.pinned(this)); break;
+      case "shortcut": {
+        String game = args.optString(0, null), title = args.optString(1, null), image = args.optString(2, null);
+        final String rid = id;
+        addShortcut(game, title, image, args.optJSONObject(3), why -> {
+          if (rid == null) return;
+          try {
+            JSONObject res = new JSONObject().put("ok", why == null);
+            if (why != null) res.put("error", why);
+            reply.postMessage(new JSONObject().put("id", rid).put("result", res).toString());
+          } catch (Exception ignored) { /* the page went */ }
+        });
+        return;
+      }
       // (shim.js) the game's frame is gone from the library
       case "game": if (!args.optBoolean(1) && openGame != null) { openGame = null; gameFrame = null; playing(false); } break;
       case "set": {
@@ -332,6 +461,7 @@ public class MainActivity extends Activity {
     @Override
     public void onPageStarted(WebView view, String url, Bitmap favicon) {
       pageReady = false;
+      if (url != null && !url.startsWith(SERVER)) hideCover();     // (Discord's sign-in)
       if (openGame != null) { openGame = null; gameFrame = null; playing(false); }
       // (an old WebView without document-start scripts: as early as it gets)
       if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) && url != null && url.startsWith(SERVER)) {
@@ -343,7 +473,7 @@ public class MainActivity extends Activity {
     public void onPageFinished(WebView view, String url) {
       if (url == null || !url.startsWith(SERVER)) return;
       pageReady = true;
-      if (pendingOpen != null) tryOpen(0);
+      if (pendingOpen != null) tryOpen(0, openTry);
     }
 
     @Override

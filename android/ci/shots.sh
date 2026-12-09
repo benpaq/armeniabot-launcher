@@ -102,6 +102,48 @@ adb logcat -d | grep -iE "armeniabot|love|SDL|crystal" | grep -viE "chatty" | ta
 adb shell am start -n $PKG/.MainActivity
 sleep 5
 shot 13-library-again
+# ---- home screen shortcuts for each game (Shortcuts.java). Gold Guy Drop's cover handed to the app as if the bot had
+# sent it (the emulator isn't signed in, so no /api/state covers); Daily and PVP Battles keep their lettered icons.
+read W H < <(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | tr x ' ')
+echo "screen $W x $H"
+adb shell am start -n $PKG/.MainActivity --es test_art "drop:$(base64 -w0 android/ci/drop-cover.jpg)"
+sleep 4
+adb shell dumpsys shortcut | grep -E "ShortcutInfo \{id=game-" | head -10
+# long-press the app's icon (in the all-apps list): every game ready here
+adb shell input keyevent KEYCODE_HOME
+sleep 2
+adb shell input swipe $((W / 2)) $((H * 9 / 10)) $((W / 2)) $((H / 5)) 300
+sleep 3
+XY=$(tap_text "armeniabot Activities")
+echo "app icon at $XY"
+if [ -n "$XY" ]; then
+  set -- $XY
+  adb shell input swipe $1 $2 $1 $2 1600
+  sleep 2
+  shot 21-long-press-app-icon
+fi
+adb shell input keyevent KEYCODE_BACK
+adb shell input keyevent KEYCODE_HOME
+sleep 2
+# the library's "Add to home screen": Android's own box
+adb shell am start -n $PKG/.MainActivity --es test_pin drop --es test_pin_title "'Gold Guy Drop'"
+sleep 5
+shot 22-add-to-home-screen-box
+press "Add to home screen" || true
+sleep 3
+adb shell input keyevent KEYCODE_HOME
+sleep 3
+shot 23-home-screen-with-shortcut
+adb shell dumpsys shortcut | grep -E "game-drop" | head -5
+# tap it: the app opens straight into Gold Guy Drop (not signed in here, so the library's sign-in shows after a moment)
+adb shell am force-stop $PKG
+sleep 1
+press "Gold Guy Drop"
+sleep 3
+shot 24-opening-from-shortcut
+sleep 12
+shot 25-after-opening
+adb logcat -d | grep -iE "shortcut" | tail -10
 # the update offer: an older build (1) of the same app sees this one
 if [ "$RUN" -gt 1 ]; then
   adb uninstall $PKG
