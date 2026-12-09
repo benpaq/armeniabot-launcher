@@ -1,4 +1,4 @@
-New game: Pokémon Boundless. Bring your own ROMs like on the web: the app's file picker now lets you choose .gba files (before, every file was greyed out).
-On a phone the game draws with the screen's real pixels, so the picture is bigger and sharper. Turn the phone sideways and the picture sits above SELECT and START, and SAVES, RULES, LOOK and CHAT move out of the way of the game's own ••• button.
-Your Boundless saves are the same ones as on Discord, the web and the PC app.
-Gold Guy Drop now shows for everyone too: before, phones that had already opened the app kept an older list of ready games.
+Procedural Crystal is in the Android app, as its own program on your phone (the real game engine, not a web page), like the PC app's port.
+The first time, the app downloads the game from the bot (about 50 MB; after that only what changed) and asks you to pick your Pokémon Crystal ROM (.gbc, or a .zip with it) with Android's file picker. The ROM stays on your phone.
+Your save is the same one as in Discord, on the web and on the PC, and you play in the same world with everyone else. The game's own touch buttons are on, and it turns with your phone.
+START > LIBRARY saves and takes you back to the library; PLAYING in the library takes you back to the game.
