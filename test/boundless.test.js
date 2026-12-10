@@ -125,6 +125,24 @@ test('a whole session: the page\'s files, its buttons, the windows, Poképile, t
   await new Promise(r => setTimeout(r, 300));
   assert.deepStrictEqual(calls.slice(0, 2), ['hide', 'show top']);
 
+  // stepping into another game: the game starts again by itself and the page reloads; the page's go can come
+  // while its start is still checking the files. The game is never started a second time (that one waited
+  // for a go that never came: the PC app's "crash" crossing games)
+  const waitFor = (what, f) => new Promise((r, j) => { const t0 = Date.now(); const i = setInterval(() => { if (f()) { clearInterval(i); r(); } else if (Date.now() - t0 > 15000) { clearInterval(i); j(new Error(what)); } }, 50); });
+  const logNow = () => fs.readFileSync(b.logFile, 'utf8');
+  const count = re => (logNow().match(re) || []).length;
+  b.ipc('fs', 'write', '/tmp/cross_now', Buffer.from('1'));
+  await waitFor('the page was never told to reload', () => sent.some(s => s[0] === 'boundless:link' && s[1] === 'pcgweb:quit'));
+  await waitFor('the game never came back', () => count(/\[line\] the game is in/g) >= 2);
+  b.ipc('start');
+  b.ipc('go');
+  await waitFor('the game never got its go after crossing', () => count(/ seen \{/g) >= 2);
+  await new Promise(r => setTimeout(r, 1500));
+  assert.doesNotMatch(logNow(), /the game starts again\n/, 'not restarted a second time');
+  assert.match(logNow(), /the game came back by itself/);
+  assert.strictEqual(count(/\[line\] the game is in/g), 2);
+  assert.strictEqual(b.running(), true);
+
   // START > QUIT (the page saved): everything closes
   b.ipc('close');
   let timer;
