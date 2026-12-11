@@ -106,3 +106,17 @@ test('an app that still has an engine inside it uses that one', () => {
   assert.strictEqual(eng.where('ruffle'), path.join(dir, 'res', 'ruffle'));
   assert.strictEqual(eng.ready('love'), false);
 });
+
+test('the runtime key ignores the app.asar hash and PE checksum electron-builder writes into the .exe', () => {
+  const { normalized } = require('../scripts/runtime-key');
+  const exe = (asarHash, sum) => {
+    const b = Buffer.alloc(0x400, 0);
+    b.write('MZ', 0, 'latin1'); b.writeUInt32LE(0x80, 0x3c); b.writeUInt32LE(0x00004550, 0x80); b.writeUInt32LE(sum, 0x80 + 24 + 64);
+    b.write(`[{"file":"resources\\\\app.asar","alg":"SHA256","value":"${asarHash}"}]`, 0x200, 'latin1');
+    return b;
+  };
+  const a = normalized(exe('a'.repeat(64), 111), 'x.exe');
+  const b = normalized(exe('b'.repeat(64), 222), 'x.exe');
+  assert.ok(a.equals(b));
+  assert.ok(!normalized(exe('a'.repeat(64), 1), 'x.dll').equals(normalized(exe('b'.repeat(64), 1), 'x.dll')));
+});

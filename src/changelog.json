@@ -1,6 +1,9 @@
 {
   "about": "What each build of the app brought, in plain words. Shown once after an update (changelog.js): every build newer than the one this PC had. Add the next build's entry here with its changes.",
   "builds": {
+    "40": [
+      "Small updates now really are small: from the next update on, when only the app's own files changed, it downloads a few MB instead of the whole app."
+    ],
     "39": [
       "The app is much smaller to download. The download link is now a small web installer that fetches the app while it installs, and the full installer is still there as a backup.",
       "Game engines (LÖVE, Ruffle, Quest 64's emulator, Animal Crossing's, Mario Kart 64's and KH's programs) are no longer inside the app. Each one downloads once, when you install or first start a game that needs it.",

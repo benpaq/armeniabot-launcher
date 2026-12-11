@@ -31,6 +31,20 @@ jobs:
       - run: npm ci
       - run: node scripts/fetch-love.js
       - run: node scripts/fetch-ruffle.js
+      # an "older build" first (9998), kept as a full installer, to check that the next build's small update fits it
+      - name: Build an older build (9998) and its full installer
+        shell: bash
+        env:
+          ENGINES_BASE_URL: http://127.0.0.1:8765/engines/
+        run: |
+          node scripts/stamp.js 9998
+          node scripts/engines.js dist/engines
+          npx electron-builder --win dir --x64 --publish never
+          echo "KEY_OLD=$(node scripts/runtime-key.js dist/win-unpacked)" >> "$GITHUB_ENV"
+          choco upgrade innosetup -y --no-progress > /dev/null
+          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" //Qp installer/armeniabot-activities.iss //DAppBuild=9998
+          mv dist/armeniabot-Activities-Setup-Full.exe dist/old-build-full.exe
+          rm -rf dist/win-unpacked
       - name: Build the app (engines served from this machine)
         shell: bash
         env:
@@ -40,7 +54,10 @@ jobs:
           node scripts/engines.js dist/engines
           cat src/engines.json
           npx electron-builder --win dir --x64 --publish never
-          echo "KEY=$(node scripts/runtime-key.js dist/win-unpacked)" >> "$GITHUB_ENV"
+          KEY=$(node scripts/runtime-key.js dist/win-unpacked)
+          echo "KEY=$KEY" >> "$GITHUB_ENV"
+          echo "runtime key: build 9998 $KEY_OLD, build 9999 $KEY"
+          test "$KEY" = "$KEY_OLD" || { echo "::error::the runtime key changed between two builds with the same Electron"; exit 1; }
           "/c/Program Files/7-Zip/7z.exe" a -t7z -mx=9 -bd dist/armeniabot-Activities-app.7z ./dist/win-unpacked/* > /dev/null
           echo "SHA=$(sha256sum dist/armeniabot-Activities-app.7z | cut -d' ' -f1)" >> "$GITHUB_ENV"
           test ! -e dist/win-unpacked/resources/native/love && test ! -e dist/win-unpacked/resources/native/ruffle
@@ -108,8 +125,17 @@ jobs:
           if ($p.ExitCode -eq 0) { exit 1 }
           $app = "$env:LOCALAPPDATA\Programs\armeniabot Activities"
           if (-not (Test-Path "$app\resources\app.asar")) { 'the app lost its files'; exit 1 }
-      - name: 4. the full installer over it, then uninstall
+      - name: 4. the older build's full installer, the new build's small update over it, the full installer, uninstall
         run: |
+          $p = Start-Process dist\old-build-full.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $p.WaitForExit()
+          if ($p.ExitCode -ne 0) { "older full installer exit code: $($p.ExitCode)"; exit 1 }
+          Start-Sleep 3
+          Get-Process 'armeniabot Activities' -ErrorAction SilentlyContinue | Stop-Process -Force
+          $p = Start-Process "dist\armeniabot-Activities-Update-$env:KEY.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $p.WaitForExit()
+          "the new build's small update over the older build: exit code $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { exit 1 }
+          Start-Sleep 3
+          Get-Process 'armeniabot Activities' -ErrorAction SilentlyContinue | Stop-Process -Force
           $p = Start-Process dist\armeniabot-Activities-Setup-Full.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $p.WaitForExit()
           "full installer exit code: $($p.ExitCode)"
           if ($p.ExitCode -ne 0) { exit 1 }
