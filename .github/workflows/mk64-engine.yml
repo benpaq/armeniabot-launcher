@@ -71,4 +71,5 @@ jobs:
         with:
           name: mk64-engine-windows
           path: out
-          retention-days: 30
+          # (only the same run's app build needs it; the program itself is kept in the cache)
+          retention-days: 1

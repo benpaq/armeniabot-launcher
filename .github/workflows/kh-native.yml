@@ -78,3 +78,5 @@ jobs:
         with:
           name: khdays-native
           path: out/
+          # (only the same run's app build needs it; the program itself is kept in the cache)
+          retention-days: 1

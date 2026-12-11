@@ -29,7 +29,8 @@ jobs:
         with:
           name: q64core
           path: native/quest64/bin
-          retention-days: 7
+          # (only this run's test job needs it)
+          retention-days: 1
   test:
     needs: q64core
     runs-on: windows-latest

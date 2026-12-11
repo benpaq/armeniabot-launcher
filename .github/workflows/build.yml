@@ -41,7 +41,8 @@ jobs:
         with:
           name: q64core
           path: native/quest64/bin
-          retention-days: 7
+          # (only this run's build job needs it; GitHub bills every stored GB per hour, so keep it 1 day)
+          retention-days: 1
   # Animal Crossing's native program (nook-native.yml; kept in GitHub's cache, compiled only when its source changes)
   nook:
     uses: ./.github/workflows/nook-native.yml
@@ -104,16 +105,20 @@ jobs:
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
           & $iscc installer\armeniabot-activities.iss /DAppBuild=${{ github.run_number }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: armeniabot-Activities-Setup-build-${{ github.run_number }}
-          path: dist/armeniabot-Activities-Setup.exe
       - name: Is the releases token set?
         id: token
         shell: bash
         env:
           T: ${{ secrets.RELEASES_TOKEN }}
         run: if [ -n "$T" ]; then echo "set=yes" >> "$GITHUB_OUTPUT"; else echo "::notice::RELEASES_TOKEN is not set, so nothing was published. The installer is this run's artifact."; fi
+      # The installer is kept as an artifact only when it can't be published: a published build already lives on the
+      # releases repo, and a 160 MB copy per build kept 90 days filled the repo's Actions storage (GitHub's free plan has 0.5 GB).
+      - uses: actions/upload-artifact@v4
+        if: steps.token.outputs.set != 'yes'
+        with:
+          name: armeniabot-Activities-Setup-build-${{ github.run_number }}
+          path: dist/armeniabot-Activities-Setup.exe
+          retention-days: 7
       - name: Publish to the public releases repo
         if: steps.token.outputs.set == 'yes'
         uses: softprops/action-gh-release@v2
