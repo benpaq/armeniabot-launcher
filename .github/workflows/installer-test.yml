@@ -4,6 +4,7 @@
 #   2. the installed app downloads Procedural Crystal's engine (LÖVE) by itself (--engines-selftest)
 #   3. the small update installs over it; a small update for another runtime key is refused
 #   4. the full installer installs over it, and the uninstaller removes everything
+# (Start-Process -Wait would also wait for the app each installer opens at the end: WaitForExit waits for the installer only)
 # Nothing is published. (This repo is public, so these runs are free.)
 name: Installer test
 on:
@@ -97,19 +98,19 @@ jobs:
           Get-ChildItem $r.where.love | Select-Object Name, Length
       - name: 3. the small update, and one for another runtime that must be refused
         run: |
-          $p = Start-Process "dist\armeniabot-Activities-Update-$env:KEY.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
+          $p = Start-Process "dist\armeniabot-Activities-Update-$env:KEY.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $p.WaitForExit()
           "small update exit code: $($p.ExitCode)"
           if ($p.ExitCode -ne 0) { exit 1 }
           Start-Sleep 3
           Get-Process 'armeniabot Activities' -ErrorAction SilentlyContinue | Stop-Process -Force
-          $p = Start-Process "dist\armeniabot-Activities-Update-0000000000000000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
+          $p = Start-Process "dist\armeniabot-Activities-Update-0000000000000000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $p.WaitForExit()
           "wrong-runtime update exit code: $($p.ExitCode) (must not be 0)"
           if ($p.ExitCode -eq 0) { exit 1 }
           $app = "$env:LOCALAPPDATA\Programs\armeniabot Activities"
           if (-not (Test-Path "$app\resources\app.asar")) { 'the app lost its files'; exit 1 }
       - name: 4. the full installer over it, then uninstall
         run: |
-          $p = Start-Process dist\armeniabot-Activities-Setup-Full.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
+          $p = Start-Process dist\armeniabot-Activities-Setup-Full.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $p.WaitForExit()
           "full installer exit code: $($p.ExitCode)"
           if ($p.ExitCode -ne 0) { exit 1 }
           Start-Sleep 3
@@ -117,7 +118,7 @@ jobs:
           Start-Sleep 2
           $app = "$env:LOCALAPPDATA\Programs\armeniabot Activities"
           $u = Get-ChildItem "$app\unins*.exe" | Select-Object -First 1
-          $p = Start-Process $u.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
+          $p = Start-Process $u.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $p.WaitForExit()
           Start-Sleep 5
           if (Test-Path "$app\armeniabot Activities.exe") { 'the uninstaller left the app'; exit 1 }
           'uninstalled'
