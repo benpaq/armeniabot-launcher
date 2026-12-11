@@ -114,38 +114,58 @@ jobs:
           if (-not (Test-Path (Join-Path $r.where.love 'love.exe'))) { 'no love.exe where it says'; exit 1 }
           Get-ChildItem $r.where.love | Select-Object Name, Length
       - name: 3. the small update, and one for another runtime that must be refused
+        timeout-minutes: 10
         run: |
-          $p = Start-Process "dist\armeniabot-Activities-Update-$env:KEY.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $p.WaitForExit()
-          "small update exit code: $($p.ExitCode)"
-          if ($p.ExitCode -ne 0) { exit 1 }
-          Start-Sleep 3
-          Get-Process 'armeniabot Activities' -ErrorAction SilentlyContinue | Stop-Process -Force
-          $p = Start-Process "dist\armeniabot-Activities-Update-0000000000000000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $p.WaitForExit()
-          "wrong-runtime update exit code: $($p.ExitCode) (must not be 0)"
-          if ($p.ExitCode -eq 0) { exit 1 }
+          function Run-Setup($exe, $what) {
+            $log = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetFileNameWithoutExtension($exe) + '.log')
+            "$what ..."
+            $p = Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log" -PassThru
+            if (-not $p.WaitForExit(240000)) {
+              "$what HUNG. Windows open:"
+              Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "  $($_.ProcessName): $($_.MainWindowTitle)" }
+              if (Test-Path $log) { Get-Content $log -Tail 40 }
+              $p.Kill(); exit 1
+            }
+            "$what exit code: $($p.ExitCode)"
+            Start-Sleep 4
+            Get-Process 'armeniabot Activities' -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 2
+            if ($p.ExitCode -ne 0 -and (Test-Path $log)) { Get-Content $log -Tail 15 }
+            return $p.ExitCode
+          }
           $app = "$env:LOCALAPPDATA\Programs\armeniabot Activities"
+          if ((Run-Setup "dist\armeniabot-Activities-Update-$env:KEY.exe" 'small update')[-1] -ne 0) { exit 1 }
+          if ((Run-Setup "dist\armeniabot-Activities-Update-0000000000000000.exe" 'small update for another runtime (must not be 0)')[-1] -eq 0) { exit 1 }
           if (-not (Test-Path "$app\resources\app.asar")) { 'the app lost its files'; exit 1 }
       - name: 4. the older build's full installer, the new build's small update over it, the full installer, uninstall
+        timeout-minutes: 15
         run: |
-          $p = Start-Process dist\old-build-full.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $p.WaitForExit()
-          if ($p.ExitCode -ne 0) { "older full installer exit code: $($p.ExitCode)"; exit 1 }
-          Start-Sleep 3
-          Get-Process 'armeniabot Activities' -ErrorAction SilentlyContinue | Stop-Process -Force
-          $p = Start-Process "dist\armeniabot-Activities-Update-$env:KEY.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $p.WaitForExit()
-          "the new build's small update over the older build: exit code $($p.ExitCode)"
-          if ($p.ExitCode -ne 0) { exit 1 }
-          Start-Sleep 3
-          Get-Process 'armeniabot Activities' -ErrorAction SilentlyContinue | Stop-Process -Force
-          $p = Start-Process dist\armeniabot-Activities-Setup-Full.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $p.WaitForExit()
-          "full installer exit code: $($p.ExitCode)"
-          if ($p.ExitCode -ne 0) { exit 1 }
-          Start-Sleep 3
-          Get-Process 'armeniabot Activities' -ErrorAction SilentlyContinue | Stop-Process -Force
-          Start-Sleep 2
+          function Run-Setup($exe, $what) {
+            $log = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetFileNameWithoutExtension($exe) + '.log')
+            "$what ..."
+            $p = Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log" -PassThru
+            if (-not $p.WaitForExit(240000)) {
+              "$what HUNG. Windows open:"
+              Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "  $($_.ProcessName): $($_.MainWindowTitle)" }
+              if (Test-Path $log) { Get-Content $log -Tail 40 }
+              $p.Kill(); exit 1
+            }
+            "$what exit code: $($p.ExitCode)"
+            Start-Sleep 4
+            Get-Process 'armeniabot Activities' -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 2
+            if ($p.ExitCode -ne 0 -and (Test-Path $log)) { Get-Content $log -Tail 15 }
+            return $p.ExitCode
+          }
           $app = "$env:LOCALAPPDATA\Programs\armeniabot Activities"
+          if ((Run-Setup dist\old-build-full.exe 'the older build (9998), full installer')[-1] -ne 0) { exit 1 }
+          if ((Run-Setup "dist\armeniabot-Activities-Update-$env:KEY.exe" "the new build's small update over it")[-1] -ne 0) { exit 1 }
+          if ((Run-Setup dist\armeniabot-Activities-Setup-Full.exe 'the full installer')[-1] -ne 0) { exit 1 }
           $u = Get-ChildItem "$app\unins*.exe" | Select-Object -First 1
-          $p = Start-Process $u.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $p.WaitForExit()
-          Start-Sleep 5
+          'uninstalling ...'
+          $p = Start-Process $u.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          $p.WaitForExit(120000) | Out-Null
+          for ($i = 0; $i -lt 30 -and (Test-Path "$app\armeniabot Activities.exe"); $i++) { Start-Sleep 2 }
           if (Test-Path "$app\armeniabot Activities.exe") { 'the uninstaller left the app'; exit 1 }
           'uninstalled'
       - uses: actions/upload-artifact@v4
