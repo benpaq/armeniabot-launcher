@@ -27,28 +27,34 @@ const { createWaddle } = require('./waddle');
 const { createBelthasar } = require('./belthasar');
 const { createMk64 } = require('./mk64');
 const { createNook } = require('./nook');
+const { createEngines, forGame } = require('./engines');
+// the engine versions this app build downloads (scripts/engines.js writes it at build time; none when run from source)
+const ENGINE_MANIFEST = (() => { try { return require('../engines.json'); } catch { return {}; } })();
 
 // where the engine and the native layers are: inside the installed app (resources\native), or the repo's own
 // native\ folder when the app runs from its source (npm start; ARMENIABOT_LOVE for a LÖVE somewhere else)
 function nativeRoot(app) {
   return app.isPackaged ? path.join(process.resourcesPath, 'native') : path.join(__dirname, '..', '..', 'native');
 }
-function loveExe(app) {
+// (2026-12-11) the engines are downloaded when a game needs them (engines.js): eng.dirOf(name) is where; without eng
+// (tests), the old place inside the app
+const engineDir = (app, eng, name, src) => (eng ? eng.dirOf(name) : path.join(nativeRoot(app), src));
+function loveExe(app, eng) {
   if (process.env.ARMENIABOT_LOVE) return process.env.ARMENIABOT_LOVE;
-  return path.join(nativeRoot(app), 'love', process.platform === 'win32' ? 'love.exe' : 'love');
+  return path.join(engineDir(app, eng, 'love', 'love'), process.platform === 'win32' ? 'love.exe' : 'love');
 }
 
 // Ruffle, the Flash player Club Penguin runs on (its desktop program; ARMENIABOT_RUFFLE for one somewhere else)
-function ruffleExe(app) {
+function ruffleExe(app, eng) {
   if (process.env.ARMENIABOT_RUFFLE) return process.env.ARMENIABOT_RUFFLE;
-  return path.join(nativeRoot(app), 'ruffle', process.platform === 'win32' ? 'ruffle.exe' : 'ruffle');
+  return path.join(engineDir(app, eng, 'ruffle', 'ruffle'), process.platform === 'win32' ? 'ruffle.exe' : 'ruffle');
 }
 
 // Animal Crossing (nook.js): its own Windows program, built from the port's source on GitHub (nook-native.yml) and
 // shipped inside the app (ARMENIABOT_NOOK for one somewhere else, e.g. a Linux build while working on the app)
-function nookExe(app) {
+function nookExe(app, eng) {
   if (process.env.ARMENIABOT_NOOK) return process.env.ARMENIABOT_NOOK;
-  const dir = path.join(nativeRoot(app), 'nook');
+  const dir = engineDir(app, eng, 'nook', 'nook');
   // (the build says what its program is called: nook-native.json, collect.js)
   try { const exe = JSON.parse(fs.readFileSync(path.join(dir, 'nook-native.json'), 'utf8')).exe; if (/^[\w.-]+$/.test(exe)) return path.join(dir, exe); } catch { /* not there */ }
   return path.join(dir, process.platform === 'win32' ? 'Nookery.exe' : 'Nookery');
@@ -101,9 +107,9 @@ const PORTS = ['crystal', 'creator', 'boundless', 'drop', 'waddle', 'belthasar',
 const ON_RUFFLE = new Set(['waddle', 'belthasar']);
 // Kingdom Hearts 358/2 Days (app build 34, kh.js): its own Windows program (khdays-native.exe, built by
 // .github/workflows/build.yml from native/kh-src), not LÖVE; its page stays in the library and starts it
-function khExeDir(app) {
+function khExeDir(app, eng) {
   if (process.env.ARMENIABOT_KH_DIR) return process.env.ARMENIABOT_KH_DIR;
-  return path.join(nativeRoot(app), 'kh', 'bin');
+  return engineDir(app, eng, 'kh', path.join('kh', 'bin'));
 }
 // ports that are plain LÖVE games already and need no native layer of the app's (native/<id>)
 const NO_LAYER = new Set(['drop']);
@@ -133,20 +139,28 @@ function fusionRuntime(gameDir) {
 // ports that don't run on LÖVE at all (Quest 64: an N64 emulator core of its own, native/quest64)
 const NOT_LOVE = new Set(['quest64']);
 // Quest 64's emulator files (q64host + the core): resources\native\quest64\bin, or ARMENIABOT_Q64_BIN (tests)
-function q64Bin(app) { return process.env.ARMENIABOT_Q64_BIN || path.join(nativeRoot(app), 'quest64', 'bin'); }
+function q64Bin(app, eng) { return process.env.ARMENIABOT_Q64_BIN || path.join(engineDir(app, eng, 'q64', 'quest64'), 'bin'); }
 const ROM_FILTER = {
   crystal: { title: 'Pick your Pokémon Crystal ROM', filters: [{ name: 'Pokémon Crystal (.gbc, or a .zip with it)', extensions: ['gbc', 'gb', 'zip'] }] },
   creator: { title: 'Pick your Pokémon Emerald ROM', filters: [{ name: 'Pokémon Emerald (.gba, or a .zip with it)', extensions: ['gba', 'zip'] }] },
   boundless: { title: 'Pick a ROM', filters: [{ name: 'Game Boy Advance ROM (.gba, or a .zip with it)', extensions: ['gba', 'zip'] }] }
 };
 
-function createNative({ app, net, nativeImage, dialog, shell, roms, server, userAgent, getWindow, send, sendKh = () => {}, BrowserWindow, ipcMain, session, log = console }) {
-  const has = id => id === 'kh' ? kh.available() : id === 'nook' ? fs.existsSync(nookExe(app)) : PORTS.includes(id) && (WINDOW_PORTS.has(id) ? true : NOT_LOVE.has(id) ? games[id].has() : OWN_ENGINE[id] ? OWN_ENGINE[id]() : ON_RUFFLE.has(id) ? fs.existsSync(ruffleExe(app)) : fs.existsSync(loveExe(app)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
+function createNative({ app, net, nativeImage, dialog, shell, roms, server, userAgent, getWindow, send, sendKh = () => {}, BrowserWindow, ipcMain, session, log = console, onEngines = () => {}, engineManifest = ENGINE_MANIFEST }) {
+  // the engines (engines.js): on this PC, or downloaded the first time a game needs one
+  const eng = createEngines({
+    dir: path.join(app.getPath('userData'), 'engines'), net, manifest: engineManifest, packaged: app.isPackaged,
+    repoNative: path.join(__dirname, '..', '..', 'native'), resourcesNative: path.join(process.resourcesPath || '', 'native'),
+    log, onChange: name => onEngines(name)
+  });
+  // an engine counts when it's on this PC or this build can download it (launch() gets it first)
+  const engineOk = (name, file) => (eng.ready(name) ? fs.existsSync(file) : eng.possible(name));
+  const has = id => id === 'kh' ? (eng.ready('kh') ? kh.available() : eng.possible('kh')) : id === 'nook' ? engineOk('nook', nookExe(app, eng)) : PORTS.includes(id) && (WINDOW_PORTS.has(id) ? true : NOT_LOVE.has(id) ? (eng.ready('q64') ? games[id].has() : eng.possible('q64')) : OWN_ENGINE[id] ? OWN_ENGINE[id]() : ON_RUFFLE.has(id) ? engineOk('ruffle', ruffleExe(app, eng)) : engineOk('love', loveExe(app, eng)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
     && fs.existsSync(path.join(nativeRoot(app), 'common', 'native', 'init.lua')))));
   const shims = id => [path.join(nativeRoot(app), 'common'), path.join(nativeRoot(app), id)];
   const dataRoot = path.join(app.getPath('userData'), 'native');
   // KH: the page in the library asks for it (native:kh in main.js) and hears it (sendKh)
-  const kh = createKh({ dataDir: path.join(dataRoot, 'kh'), exeDir: () => khExeDir(app), send: ev => { sendKh(ev); if (ev.t === 'ended') emit({ type: 'ended', game: 'kh', code: ev.code === null ? 0 : ev.code, crashed: false }); }, log });
+  const kh = createKh({ dataDir: path.join(dataRoot, 'kh'), exeDir: () => khExeDir(app, eng), send: ev => { sendKh(ev); if (ev.t === 'ended') emit({ type: 'ended', game: 'kh', code: ev.code === null ? 0 : ev.code, crashed: false }); }, log });
   // what happened, for the library page; the library's window comes forward when the game hands back to it
   function emit(ev) {
     const w = getWindow();
@@ -173,7 +187,7 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       server, fetch: (url, o) => net.fetch(url, o), WebSocket: globalThis.WebSocket || null, userAgent,
       dataDir: path.join(dataRoot, 'crystal'),
       shimDir: shims('crystal'),
-      runtime: () => ({ exe: loveExe(app), args: [] }),
+      runtime: () => ({ exe: loveExe(app, eng), args: [] }),
       // LÖVE keeps a game's saves in %APPDATA%\LOVE\<identity> (the cries the game asks for go there too)
       saveRoot: () => path.join(app.getPath('appData'), process.platform === 'win32' || process.platform === 'darwin' ? 'LOVE' : 'love'),
       roms: { folder: roms.folder, list: async () => roms.list(), read: async name => Buffer.from(roms.read(name)) },
@@ -186,7 +200,7 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       server, fetch: (url, o) => net.fetch(url, o), WebSocket: globalThis.WebSocket || null, userAgent,
       dataDir: path.join(dataRoot, 'creator'),
       shimDir: shims('creator'),
-      runtime: () => ({ exe: loveExe(app), args: [] }),
+      runtime: () => ({ exe: loveExe(app, eng), args: [] }),
       saveRoot: () => path.join(app.getPath('appData'), process.platform === 'win32' || process.platform === 'darwin' ? 'LOVE' : 'love'),
       roms: { folder: roms.folder, list: async () => roms.list(), read: async name => Buffer.from(roms.read(name)) },
       pickRom: kind => pickRom('creator', kind),
@@ -201,7 +215,7 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       server, fetch: (url, o) => net.fetch(url, o),
       dataDir: path.join(dataRoot, 'boundless'),
       shimDir: shims('boundless'),
-      runtime: () => ({ exe: loveExe(app), args: [] }),
+      runtime: () => ({ exe: loveExe(app, eng), args: [] }),
       saveRoot: () => path.join(app.getPath('appData'), process.platform === 'win32' || process.platform === 'darwin' ? 'LOVE' : 'love'),
       roms: { folder: roms.folder },
       openPage: (url, o) => boundlessPage(url, o),
@@ -212,7 +226,7 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     drop: createDrop({
       server, fetch: (url, o) => net.fetch(url, o),
       dataDir: path.join(dataRoot, 'drop'),
-      runtime: () => ({ exe: loveExe(app), args: [] }),
+      runtime: () => ({ exe: loveExe(app, eng), args: [] }),
       saveRoot: () => path.join(app.getPath('appData'), process.platform === 'win32' || process.platform === 'darwin' ? 'LOVE' : 'love'),
       emit, log
     }),
@@ -221,7 +235,7 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     waddle: createWaddle({
       server, fetch: (url, o) => net.fetch(url, o), WebSocket: globalThis.WebSocket || null,
       dataDir: path.join(dataRoot, 'waddle'),
-      runtime: () => ({ exe: ruffleExe(app), args: [] }),
+      runtime: () => ({ exe: ruffleExe(app, eng), args: [] }),
       emit, log
     }),
     // Chrono Trigger (app build 27): the Belthasar engine as a Windows program (from the bot), and the bot's own
@@ -262,8 +276,8 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     // the bot's own Quest 64 page in a window of its own (quest64.js, q64-preload.js); OpenGL ES through ANGLE's
     // DLLs in native\quest64\angle (scripts/fetch-angle.js: Electron 44+ keeps its own ANGLE inside the exe)
     quest64: createQuest64({
-      server, dataDir: path.join(dataRoot, 'quest64'), binDir: q64Bin(app),
-      angleDir: process.platform === 'win32' ? path.join(nativeRoot(app), 'quest64', 'angle') : '',
+      server, dataDir: path.join(dataRoot, 'quest64'), binDir: () => q64Bin(app, eng),
+      angleDir: () => (process.platform === 'win32' ? path.join(eng.dirOf('q64'), 'angle') : ''),
       roms: { folder: roms.folder },
       openWindow: (url, o) => quest64Page(url, o),
       emit, log
@@ -275,7 +289,7 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       dataDir: path.join(dataRoot, 'mk64'),
       // (ARMENIABOT_MK64_ENGINE: a build somewhere else, e.g. a Linux one while working on the app)
       runtime: () => (process.env.ARMENIABOT_MK64_ENGINE ? { exe: process.env.ARMENIABOT_MK64_ENGINE, args: [] } : null),
-      bundled: () => path.join(nativeRoot(app), 'mk64'),
+      bundled: () => eng.dirOf('mk64'),
       roms: { folder: roms.folder },
       openPage: (url, o) => pageWindow(url, o, { title: 'Mario Kart 64', icon: path.join(__dirname, 'mk64-icon.png'), preload: 'mk64-preload.js', bg: '#16308a', width: 1100, height: 760 }),
       emit, log
@@ -285,7 +299,7 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     nook: createNook({
       server, fetch: (url, o) => net.fetch(url, o),
       dataDir: path.join(dataRoot, 'nook'),
-      runtime: () => ({ exe: nookExe(app), args: [] }),
+      runtime: () => ({ exe: nookExe(app, eng), args: [] }),
       roms: { folder: roms.folder },
       pickDisc: async () => {
         const r = await dialog.showOpenDialog(getWindow() || undefined, {
@@ -452,6 +466,8 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     note: id => NOTES[id] || '',
     async launch(id, o) {
       if (!has(id)) throw new Error('This game has no native port in this app.');
+      await eng.ensureFor(id);     // (the first time: its engine is downloaded now)
+      if (id === 'kh') return { ok: true };
       return games[id].launch({ ticket: o && o.ticket, channel: (o && o.channel) || '' });
     },
     running: id => !!(games[id] && games[id].running()),
@@ -461,7 +477,12 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     anyRunning: () => Object.values(games).some(g => g.running()) || kh.running(),
     stopAll: () => { for (const g of Object.values(games)) g.stop(); kh.stop(); },
     logFile: id => (id === 'kh' ? kh.logFile : games[id] ? games[id].logFile : ''),
-    kh
+    kh,
+    // the engines: download a game's ahead of time (INSTALL), and how that's going, for the library
+    prepare: id => eng.ensureFor(id),
+    engineState: id => eng.stateFor(id),
+    needsEngine: id => forGame(id).some(n => !eng.ready(n)),
+    engines: eng
   };
 }
 

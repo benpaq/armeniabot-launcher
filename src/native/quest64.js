@@ -105,8 +105,11 @@ function binaries(dir) {
 }
 
 function createQuest64(opts) {
-  const { server, dataDir, binDir, roms, openWindow, angleDir = '', emit = () => {}, log = console } = opts;
-  const bin = binaries(binDir);
+  const { server, dataDir, roms, openWindow, emit = () => {}, log = console } = opts;
+  // (2026-12-11) the emulator's folders can be functions: the app downloads them the first time (engines.js)
+  const val = v => (typeof v === 'function' ? v() : v);
+  const binNow = () => binaries(val(opts.binDir));
+  const angleNow = () => val(opts.angleDir) || '';
   let session = null;
   const logFile = path.join(dataDir, 'quest64-native.log');
   function gameLog(line) {
@@ -116,8 +119,8 @@ function createQuest64(opts) {
       fs.appendFileSync(logFile, `${new Date().toISOString().slice(11, 23)} ${line}\n`);
     } catch { /* fine */ }
   }
-  const ready = () => fs.existsSync(bin.host) && fs.existsSync(bin.core)
-    && (!angleDir || (fs.existsSync(path.join(angleDir, 'libEGL.dll')) && fs.existsSync(path.join(angleDir, 'libGLESv2.dll'))));
+  const ready = () => { const bin = binNow(), angleDir = angleNow(); return fs.existsSync(bin.host) && fs.existsSync(bin.core)
+    && (!angleDir || (fs.existsSync(path.join(angleDir, 'libEGL.dll')) && fs.existsSync(path.join(angleDir, 'libGLESv2.dll')))); };
 
   function launch({ ticket }) {
     if (session && !session.over) { session.front(); return { ok: true, already: true }; }
@@ -150,7 +153,7 @@ function createQuest64(opts) {
     if (!S || S.over) return null;
     if (ch === 'info') {
       return {
-        pass: S.pass, host: bin.host, core: bin.core, angle: angleDir,
+        pass: S.pass, host: binNow().host, core: binNow().core, angle: angleNow(),
         work: path.join(dataDir, 'run'), system: path.join(dataDir, 'system'), log: logFile
       };
     }

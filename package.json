@@ -34,6 +34,9 @@
       "node_modules/koffi/**",
       "node_modules/@koromix/**"
     ],
+    "electronLanguages": [
+      "en-US"
+    ],
     "win": {
       "target": [
         {
@@ -73,51 +76,12 @@
         "from": "native/quest64",
         "to": "native/quest64",
         "filter": [
-          "icon.png",
-          "bin/*.dll",
-          "angle/*.dll",
-          "angle/LICENSE"
+          "icon.png"
         ]
       },
       {
         "from": "native/fusion",
         "to": "native/fusion"
-      },
-      {
-        "from": "native/love",
-        "to": "native/love",
-        "filter": [
-          "*.exe",
-          "*.dll",
-          "license.txt"
-        ]
-      },
-      {
-        "from": "native/ruffle",
-        "to": "native/ruffle",
-        "filter": [
-          "ruffle.exe",
-          "LICENSE.md"
-        ]
-      },
-      {
-        "from": "native/nook",
-        "to": "native/nook"
-      },
-      {
-        "from": "native/mk64",
-        "to": "native/mk64"
-      },
-      {
-        "from": "native/kh/bin",
-        "to": "native/kh/bin",
-        "filter": [
-          "*.exe",
-          "*.dll",
-          "LICENSE*",
-          "THIRD_PARTY_NOTICES.md",
-          "default_settings.ini"
-        ]
       }
     ]
   },

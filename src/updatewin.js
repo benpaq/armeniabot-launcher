@@ -97,6 +97,11 @@ function createUpdateWindow({ getParent, icon }) {
       return show({ kind: 'busy', kicker: 'Updating', title: `Getting build ${build}`,
         sub: typeof p === 'number' ? `Downloading… ${Math.round(p * 100)}%` : 'Starting the installer…', progress: p }, 176);
     },
+    // (2026-12-11) a game's engine downloading on its first start: 0..1
+    engine(title, p) {
+      return show({ kind: 'busy', kicker: 'First start', title: `Getting ${title} ready`,
+        sub: `Downloading what it runs on (only this once)… ${Math.round((Number(p) || 0) * 100)}%`, progress: Number(p) || 0 }, 176);
+    },
     // "What's new" after an update (changelog.js): { from, to, changes: [{ build, items }] }
     changes(w) {
       const many = w.changes.length > 1;

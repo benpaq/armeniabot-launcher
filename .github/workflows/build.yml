@@ -1,9 +1,11 @@
-# Every push to main: build the armeniabot Activities installer on GitHub's Windows machines.
-# This repo is private, and GitHub only lets anyone download release files from a public repo, so the
-# installer is published as a release of the PUBLIC releases-only repo (benpaq/armeniabot-launcher-releases),
-# using the RELEASES_TOKEN secret. The download link
+# Every push to main: build the armeniabot Activities installers on GitHub's Windows machines, and publish them as a
+# release of the PUBLIC releases-only repo (benpaq/armeniabot-launcher-releases), using the RELEASES_TOKEN secret.
+# (This repo went public on 2026-12-11, so its builds are free; releases stay on the releases repo, where the app and
+# the downloads site already look.) The download link
 #   https://github.com/benpaq/armeniabot-launcher-releases/releases/latest/download/armeniabot-Activities-Setup.exe
-# always points at the newest build, and the app updates itself from the same releases.
+# is the small web installer (it downloads the app while it installs); armeniabot-Activities-Setup-Full.exe is the
+# whole app in one file. The app updates itself from the same releases, with a small update when its Electron is the
+# same (armeniabot-Activities-Update-<runtime key>.exe, scripts/runtime-key.js).
 # Without the secret the build still runs, and the installer is kept as this run's artifact.
 name: Build and publish armeniabot Activities
 on:
@@ -97,14 +99,41 @@ jobs:
         run: npx electron scripts/q64-smoke.js
       - name: Stamp the build number
         run: node scripts/stamp.js ${{ github.run_number }}
+      # (2026-12-11) the game engines aren't inside the app any more: each is a zip on the releases repo, downloaded the
+      # first time a game needs it (src/native/engines.js). This zips the ones that changed and writes src/engines.json.
+      - name: Zip the game engines (only the ones that changed get published)
+        shell: bash
+        run: node scripts/engines.js dist/engines ${{ env.RELEASES_REPO }}
       - name: Build the app (a folder, not a self-extracting single exe)
         run: npx electron-builder --win dir --x64 --publish never
-      - name: Build the installer
+      - name: The app's runtime key (Electron's files; a PC with the same one can take a small update)
+        id: runtime
+        shell: bash
+        run: echo "key=$(node scripts/runtime-key.js dist/win-unpacked)" >> "$GITHUB_OUTPUT"
+      - name: Pack the app for the web installer
+        id: payload
+        shell: bash
         run: |
+          "/c/Program Files/7-Zip/7z.exe" a -t7z -mx=9 -bd dist/armeniabot-Activities-app.7z ./dist/win-unpacked/* > /dev/null
+          echo "sha=$(sha256sum dist/armeniabot-Activities-app.7z | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Build the installers (web, full, small update)
+        run: |
+          choco upgrade innosetup -y --no-progress | Out-Null
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
-          & $iscc installer\armeniabot-activities.iss /DAppBuild=${{ github.run_number }}
+          $b = "${{ github.run_number }}"
+          $url = "https://github.com/${{ env.RELEASES_REPO }}/releases/download/build-$b/armeniabot-Activities-app.7z"
+          & $iscc installer\armeniabot-activities.iss /DAppBuild=$b
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $iscc installer\armeniabot-activities.iss /DAppBuild=$b /DWeb "/DAppUrl=$url" "/DAppSha=${{ steps.payload.outputs.sha }}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $iscc installer\armeniabot-activities.iss /DAppBuild=$b /DPatch "/DRuntimeKey=${{ steps.runtime.outputs.key }}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Sizes
+        shell: bash
+        run: |
+          { echo "| file | MB |"; echo "|---|---|"
+            for f in dist/*.exe dist/*.7z dist/engines/*.zip; do [ -f "$f" ] && echo "| $(basename "$f") | $(awk "BEGIN{printf \"%.1f\", $(stat -c%s "$f")/1048576}") |"; done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Is the releases token set?
         id: token
         shell: bash
@@ -117,8 +146,21 @@ jobs:
         if: steps.token.outputs.set != 'yes'
         with:
           name: armeniabot-Activities-Setup-build-${{ github.run_number }}
-          path: dist/armeniabot-Activities-Setup.exe
+          path: dist/armeniabot-Activities-Setup-Full.exe
           retention-days: 7
+      # the engines that changed, each as its own release (engine-<name>-<version>); never "latest", that's the app's
+      - name: Publish the changed game engines
+        if: steps.token.outputs.set == 'yes'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          while read -r tag file; do
+            [ -n "$tag" ] || continue
+            gh release view "$tag" --repo "$RELEASES_REPO" > /dev/null 2>&1 && { echo "$tag is already there"; continue; }
+            gh release create "$tag" "$file" --repo "$RELEASES_REPO" --latest=false --title "Game engine: $tag" \
+              --notes "A game engine the armeniabot Activities PC app downloads the first time a game needs it (src/native/engines.js)."
+          done < dist/engines/upload.txt
       - name: Publish to the public releases repo
         if: steps.token.outputs.set == 'yes'
         uses: softprops/action-gh-release@v2
@@ -129,5 +171,10 @@ jobs:
           name: armeniabot Activities build ${{ github.run_number }}
           body: ${{ github.event.head_commit.message || 'A new build.' }}
           make_latest: true
+          # the web installer (the download link, and what older app builds update with), the full one, this build's
+          # small update for PCs with the same runtime key, and the app itself for the web installer
           files: |
             dist/armeniabot-Activities-Setup.exe
+            dist/armeniabot-Activities-Setup-Full.exe
+            dist/armeniabot-Activities-Update-${{ steps.runtime.outputs.key }}.exe
+            dist/armeniabot-Activities-app.7z
