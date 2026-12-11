@@ -22,11 +22,19 @@ function tagBuild(tag) {
   return m ? Number(m[1]) : 0;
 }
 
-// What a release offers this app: { build, notes, url, size } or null (nothing newer, or no installer in it).
-function pick(release, ownBuild, file) {
+// the small update for an app with this runtime key (scripts/runtime-key.js; resources\runtime.txt)
+const patchName = key => (/^[a-f0-9]{16}$/.test(String(key || '')) ? `armeniabot-Activities-Update-${key}.exe` : '');
+
+// What a release offers this app: { build, notes, url, size, small } or null (nothing newer, or no installer in it).
+// (2026-12-11) small: the release has a small update (only the app's own files) for this app's runtime key; otherwise
+// the installer (the web installer, which downloads the whole app while it installs)
+function pick(release, ownBuild, file, runtimeKey = '') {
   if (!release || release.draft || release.prerelease) return null;
   const build = tagBuild(release.tag_name);
   if (!build || build <= ownBuild) return null;
+  const usable = a => a && a.browser_download_url && a.size > 0;
+  const small = patchName(runtimeKey) && (release.assets || []).find(a => a && a.name === patchName(runtimeKey));
+  if (usable(small)) return { build, notes: String(release.body || '').trim(), url: small.browser_download_url, size: small.size, small: true };
   const asset = (release.assets || []).find(a => a && a.name === file);
   if (!asset || !asset.browser_download_url || !(asset.size > 0)) return null;
   return { build, notes: String(release.body || '').trim(), url: asset.browser_download_url, size: asset.size };
@@ -38,7 +46,7 @@ function looksRight(buf, size) {
 }
 
 // ui (updatewin.js, build 12): the app's own update window; without it, Windows' message boxes (dialog) as before
-function createUpdater({ app, dialog, net, getWindow, ownBuild, repo, file, setupArgs = () => [], ui = null, log = console }) {
+function createUpdater({ app, dialog, net, getWindow, ownBuild, repo, file, runtimeKey = '', setupArgs = () => [], ui = null, log = console }) {
   let busy = false, skipped = 0, timer = null;
 
   async function latest() {
@@ -71,7 +79,7 @@ function createUpdater({ app, dialog, net, getWindow, ownBuild, repo, file, setu
     fs.writeFileSync(out, buf);
     if (ui) ui.progress(null, offer.build);
     const args = installArgs(setupArgs());
-    if (log.info) log.info('[update] running the installer for build', offer.build, 'with', args.join(' '));
+    if (log.info) log.info('[update] running the', offer.small ? 'small update' : 'installer', 'for build', offer.build, `(${offer.size} bytes) with`, args.join(' '));
     spawn(out, args, { detached: true, stdio: 'ignore', windowsHide: false }).unref();
     app.quit();
   }
@@ -84,7 +92,7 @@ function createUpdater({ app, dialog, net, getWindow, ownBuild, repo, file, setu
     busy = true;
     let chose = false;   // (the person said install: a failure after that is always told)
     try {
-      const offer = pick(await latest(), ownBuild, file);
+      const offer = pick(await latest(), ownBuild, file, runtimeKey);
       if (!offer) {
         if (asked && ui) await ui.info('info', 'You have the newest version', `Build ${ownBuild || 'dev'}.`);
         else if (asked) await dialog.showMessageBox(getWindow(), { type: 'info', title: 'armeniabot Activities', message: 'You have the newest version.', detail: `Build ${ownBuild || 'dev'}` });
@@ -125,4 +133,4 @@ function createUpdater({ app, dialog, net, getWindow, ownBuild, repo, file, setu
   return { check, start, stop: () => clearInterval(timer) };
 }
 
-module.exports = { createUpdater, tagBuild, pick, looksRight, installArgs, SILENT };
+module.exports = { createUpdater, tagBuild, pick, patchName, looksRight, installArgs, SILENT };

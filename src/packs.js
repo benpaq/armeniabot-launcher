@@ -46,7 +46,9 @@ function safeRel(name) {
   return parts.join('/');
 }
 
-function createPacks({ dir, net, bundled, catalogUrl, log = console, onChange = () => {}, native = () => false, nativeNote = () => '' }) {
+// (2026-12-11) prepare(id): download the engine a native port needs (native/engines.js), started by INSTALL;
+// engine(id): how that download is going { busy, progress, error }, shown on the game like a pack's install
+function createPacks({ dir, net, bundled, catalogUrl, log = console, onChange = () => {}, native = () => false, nativeNote = () => '', prepare = null, engine = () => null }) {
   const root = path.join(dir, 'games');
   const statePath = path.join(root, 'installed.json');
   fs.mkdirSync(root, { recursive: true });
@@ -85,7 +87,13 @@ function createPacks({ dir, net, bundled, catalogUrl, log = console, onChange = 
     const g = catalog[id];
     if (!g) return { ported: false };
     if (g.builtin) return withNote(id, { ported: true, builtin: true, installed: true, native: isNative(id, g) });
-    if (g.online) return withNote(id, { ported: true, builtin: false, online: true, size: 0, version: 0, rom: g.rom, installed: !!installed[id], installedVersion: 0, update: false, busy: false, progress: 0, error: '', native: isNative(id, g) });
+    if (g.online) {
+      const nat = isNative(id, g);
+      let e = null;
+      if (nat) { try { e = engine(id); } catch { e = null; } }
+      return withNote(id, { ported: true, builtin: false, online: true, size: 0, version: 0, rom: g.rom, installed: !!installed[id], installedVersion: 0, update: false,
+        busy: !!(e && e.busy), progress: e && e.busy ? Number(e.progress) || 0 : 0, error: e && e.error ? String(e.error) : '', native: nat });
+    }
     const have = installed[id];
     const w = work[id];
     return {
@@ -154,6 +162,8 @@ function createPacks({ dir, net, bundled, catalogUrl, log = console, onChange = 
       installed[id] = { online: true, at: Date.now() };
       saveInstalled();
       onChange();
+      // (2026-12-11) a PC port: its engine downloads now, in the background (the game shows how far, like a pack)
+      if (prepare && isNative(id, g)) Promise.resolve().then(() => prepare(id)).catch(err => log.error('[packs] engine for', id, err && err.message));
       return state(id);
     }
     if (work[id] && !work[id].error) return state(id);     // already going

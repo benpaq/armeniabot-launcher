@@ -58,3 +58,18 @@ test('the app\'s own update window: asked instead of the message box, notes with
   assert.strictEqual((await make(release('build-5')).check(true)).state, 'current');
   assert.deepStrictEqual(seen, [['ask', 7, 5], ['info', 'info', 'You have the newest version']]);
 });
+
+test('(2026-12-11) a release with a small update for this app\'s runtime key offers that; any other key gets the installer', () => {
+  const { pick, patchName } = require('../src/updater');
+  const key = '0123456789abcdef';
+  const rel = {
+    tag_name: 'build-9', body: 'x', assets: [
+      { name: 'armeniabot-Activities-Setup.exe', browser_download_url: 'https://e/setup.exe', size: 3000000 },
+      { name: patchName(key), browser_download_url: 'https://e/update.exe', size: 4000000 }
+    ]
+  };
+  assert.deepStrictEqual(pick(rel, 8, 'armeniabot-Activities-Setup.exe', key), { build: 9, notes: 'x', url: 'https://e/update.exe', size: 4000000, small: true });
+  assert.strictEqual(pick(rel, 8, 'armeniabot-Activities-Setup.exe', 'fedcba9876543210').url, 'https://e/setup.exe');
+  assert.strictEqual(pick(rel, 8, 'armeniabot-Activities-Setup.exe', '').url, 'https://e/setup.exe');
+  assert.strictEqual(patchName('../x'), '');
+});

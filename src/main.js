@@ -35,6 +35,21 @@ if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 
 let win = null;
 let packs = null, roms = null, settings = null, presence = null, native = null, recent = null, tray = null, updater = null;
+// (2026-12-11) the small window that shows a game's engine downloading on its first start (updatewin.js)
+let engineWin = null, engineFor = '';
+function engineShow(id) {
+  if (!engineWin || !native) return;
+  const st = native.engineState(id);
+  const g = (packs && packs.catalog()[id]) || {};
+  engineWin.engine(g.title || 'the game', st.busy ? st.progress : 0).catch(() => {});
+}
+// a game's engine, downloaded first if this PC doesn't have it yet (only the first start of each)
+async function withEngine(id) {
+  if (!native || !native.needsEngine(id)) return;
+  engineFor = id;
+  engineShow(id);
+  try { await native.prepare(id); } finally { engineFor = ''; if (engineWin) engineWin.close(); }
+}
 // (build 21) a tray menu's ask for the library page, given to it once it's loaded (native:info / native:command)
 let pendingCmd = null;
 let quitting = false, hiddenForGame = false;
@@ -257,6 +272,7 @@ ipcMain.handle('native:game', async (e, op, id, a, b, c) => {
   id = String(id || '');
   if (op === 'launch') {
     if (recent) recent.played(id);
+    try { await withEngine(id); } catch (err) { return { error: `Couldn't download what ${((packs && packs.catalog()[id]) || {}).title || 'the game'} runs on: ${err.message || err}` }; }
     try { return await native.launch(id, { ticket: String((a && a.ticket) || ''), channel: String((a && a.channel) || '') }); } catch (err) { return { error: err.message || String(err) }; }
   }
   if (op === 'running') return native.running(id);
@@ -272,12 +288,16 @@ ipcMain.handle('native:kh', (e, op, a, b) => {
   if (!fromLibrary(e) || !native) return null;
   const kh = native.kh;
   // (packs.json "native": false on kh switches the PC version off, as for the other ports)
-  if (op === 'available') return kh.available() && !((packs && packs.catalog()) || {}).kh?.nativeOff;
+  // (2026-12-11) its program may not be downloaded yet: it is when the game starts (native.prepare)
+  if (op === 'available') return native.has('kh') && !((packs && packs.catalog()) || {}).kh?.nativeOff;
   if (op === 'has') return kh.hasData(String(a || ''));
   if (op === 'rom-begin') return kh.romBegin(String(a || ''), Number(b) || 0);
   if (op === 'rom-part') return kh.romPart(Number(a), b instanceof Uint8Array ? b : null);
   if (op === 'rom-end') return kh.romEnd();
-  if (op === 'start') { if (recent) recent.played('kh'); return kh.start(a && typeof a === 'object' ? a : {}, b && typeof b === 'object' ? b : {}); }
+  if (op === 'start') {
+    if (recent) recent.played('kh');
+    return withEngine('kh').then(() => kh.start(a && typeof a === 'object' ? a : {}, b && typeof b === 'object' ? b : {}), err => ({ error: err.message || String(err) }));
+  }
   if (op === 'stop') { kh.stop(); return true; }
   if (op === 'log') { shell.showItemInFolder(kh.logFile); return true; }
   return null;
@@ -411,7 +431,10 @@ app.whenReady().then(() => {
     // a native port runs instead of the browser version, unless packs.json switches it off ("native": false) or the
     // player picked the browser version in SETTINGS (crystalBrowser)
     native: (id, g) => native.has(id) && !(g && g.nativeOff) && !settings.get(`${id}Browser`),
-    nativeNote: id => native.note(id) });
+    nativeNote: id => native.note(id),
+    // (2026-12-11) the PC ports' engines download when the game is installed (native/engines.js)
+    prepare: id => native.prepare(id),
+    engine: id => (native.needsEngine(id) ? native.engineState(id) : null) });
   roms = createRoms(path.join(app.getPath('documents'), 'armeniabot Activities', ROM_FOLDER_NAME));
   native = createNative({ app, net, nativeImage, dialog, shell, roms, server: SERVER, userAgent: app.userAgentFallback, BrowserWindow, ipcMain, session,
     getWindow: () => win,
@@ -422,13 +445,35 @@ app.whenReady().then(() => {
       if (ev.type === 'ended' && tray) tray.draw();
       // the window was closed while the game ran: the app goes with the game, or to the tray (build 21)
       if (ev.type === 'ended' && hiddenForGame) { if (trayOn()) { hiddenForGame = false; if (win && !win.isDestroyed()) win.close(); } else app.quit(); }
-    } });
+    },
+    // an engine download moved on: the library shows it on the game (packs.state)
+    onEngines: () => { sendGames(); if (engineFor) engineShow(engineFor); } });
+  // (2026-12-11) --engines-selftest=<game>: download that game's engines, write engines\selftest.json, quit
+  // (installer-test.yml checks the real installed app this way)
+  const selftest = (process.argv.find(a => a.startsWith('--engines-selftest=')) || '').split('=')[1];
+  if (selftest) {
+    native.prepare(selftest).then(() => ({ ok: true }), err => ({ error: err.message || String(err) })).then(r => {
+      const names = require('./native/engines').forGame(selftest);
+      const out = { game: selftest, ...r, where: Object.fromEntries(names.map(n => [n, native.engines.where(n)])) };
+      try { fs.mkdirSync(path.join(app.getPath('userData'), 'engines'), { recursive: true }); fs.writeFileSync(path.join(app.getPath('userData'), 'engines', 'selftest.json'), JSON.stringify(out, null, 1)); } catch { /* the test sees no file */ }
+      app.exit(0);
+    });
+  }
+  // (2026-12-11) games installed before the engines left the installer: theirs download in the background, one at a time
+  if (!selftest) setTimeout(async () => {
+    for (const id of Object.keys(packs.all())) {
+      const st = packs.state(id);
+      if (!st.installed || !st.native || !native.needsEngine(id)) continue;
+      try { await native.prepare(id); } catch { /* shown on the game; tried again when it starts */ }
+    }
+  }, 15000);
   serve();
   permissions();
   createWindow();
   // the newest list of games ready in the app (packs.json); the page is told when it changes
   packs.refresh();
   const updWin = createUpdateWindow({ getParent: () => win, icon: path.join(__dirname, 'icon.png') });
+  engineWin = updWin;
   // after an update: what's new since the build this PC had (changelog.js), once the library is on screen
   // update.log: what the updater did (with the installer's switches), for when something looks wrong after an update
   const ulogFile = path.join(app.getPath('userData'), 'update.log');
@@ -447,6 +492,8 @@ app.whenReady().then(() => {
   const fresh = whatsNew({ dir: app.getPath('userData'), build: BUILD, log: require('./changelog.json') });
   if (fresh && win) win.webContents.once('did-finish-load', () => setTimeout(() => updWin.changes(fresh).catch(() => {}), 1200));
   updater = createUpdater({ app, dialog, net, getWindow: () => win, ownBuild: BUILD, repo: RELEASES_REPO, file: SETUP_FILE,
+    // (2026-12-11) this app's runtime key (scripts/runtime-key.js): a release with a small update for it sends only that
+    runtimeKey: (() => { try { return app.isPackaged ? fs.readFileSync(path.join(process.resourcesPath, 'runtime.txt'), 'utf8').trim() : ''; } catch { return ''; } })(),
     // benpaq 2026-12-05: "an option to disable a desktop shortcut upon each update"
     // (build 15) both ways: on puts it back too, since Inno Setup otherwise repeats the last install's choice
     setupArgs: () => [settings.get('desktopShortcut') ? '/MERGETASKS=desktopicon' : '/MERGETASKS=!desktopicon'],

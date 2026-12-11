@@ -1,0 +1,132 @@
+# The installers on a real Windows machine (2026-12-11), for pull requests that change how the app is packed:
+# builds the app with LÖVE + Ruffle as downloadable engines served from this machine, then
+#   1. the web installer downloads the app (.7z) from this machine and installs it (screenshots while it runs)
+#   2. the installed app downloads Procedural Crystal's engine (LÖVE) by itself (--engines-selftest)
+#   3. the small update installs over it; a small update for another runtime key is refused
+#   4. the full installer installs over it, and the uninstaller removes everything
+# (Start-Process -Wait would also wait for the app each installer opens at the end: WaitForExit waits for the installer only)
+# Nothing is published. (This repo is public, so these runs are free.)
+name: Installer test
+on:
+  pull_request:
+    paths: ['installer/**', 'scripts/engines.js', 'scripts/runtime-key.js', 'src/native/engines.js', 'src/updater.js', 'package.json', '.github/workflows/installer-test.yml', '.github/workflows/build.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: installer-test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      PORT: '8765'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/fetch-love.js
+      - run: node scripts/fetch-ruffle.js
+      - name: Build the app (engines served from this machine)
+        shell: bash
+        env:
+          ENGINES_BASE_URL: http://127.0.0.1:8765/engines/
+        run: |
+          node scripts/stamp.js 9999
+          node scripts/engines.js dist/engines
+          cat src/engines.json
+          npx electron-builder --win dir --x64 --publish never
+          echo "KEY=$(node scripts/runtime-key.js dist/win-unpacked)" >> "$GITHUB_ENV"
+          "/c/Program Files/7-Zip/7z.exe" a -t7z -mx=9 -bd dist/armeniabot-Activities-app.7z ./dist/win-unpacked/* > /dev/null
+          echo "SHA=$(sha256sum dist/armeniabot-Activities-app.7z | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          test ! -e dist/win-unpacked/resources/native/love && test ! -e dist/win-unpacked/resources/native/ruffle
+          ls dist/win-unpacked/locales
+      - name: Build the installers
+        run: |
+          choco upgrade innosetup -y --no-progress | Out-Null
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc /? | Select-Object -First 2
+          & $iscc installer\armeniabot-activities.iss /DAppBuild=9999
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $iscc installer\armeniabot-activities.iss /DAppBuild=9999 /DWeb "/DAppUrl=http://127.0.0.1:$env:PORT/armeniabot-Activities-app.7z" "/DAppSha=$env:SHA"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $iscc installer\armeniabot-activities.iss /DAppBuild=9999 /DPatch "/DRuntimeKey=$env:KEY"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $iscc installer\armeniabot-activities.iss /DAppBuild=9999 /DPatch "/DRuntimeKey=0000000000000000"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem dist\*.exe, dist\*.7z, dist\engines\*.zip | ForEach-Object { "{0,-55} {1,8:N1} MB" -f $_.Name, ($_.Length / 1MB) } | Tee-Object -FilePath dist\sizes.txt
+          Get-Content dist\sizes.txt | ForEach-Object { "    $_" } | Add-Content $env:GITHUB_STEP_SUMMARY
+      - name: Serve the app and engines from this machine
+        run: Start-Process python -ArgumentList '-m', 'http.server', $env:PORT, '--bind', '127.0.0.1', '--directory', 'dist' -WindowStyle Hidden
+      - name: 1. the web installer (with screenshots)
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $p = Start-Process dist\armeniabot-Activities-Setup.exe -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          $i = 0
+          while (-not $p.HasExited -and $i -lt 120) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("shots\web-installer-$('{0:d3}' -f $i).png"); $g.Dispose(); $bmp.Dispose()
+            Start-Sleep -Milliseconds 700; $i++
+          }
+          $p.WaitForExit()
+          "web installer exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { exit 1 }
+          Start-Sleep 3
+          Get-Process 'armeniabot Activities' -ErrorAction SilentlyContinue | Stop-Process -Force
+          $app = "$env:LOCALAPPDATA\Programs\armeniabot Activities"
+          if (-not (Test-Path "$app\armeniabot Activities.exe")) { 'no app after the web installer'; exit 1 }
+          $k = (Get-Content "$app\resources\runtime.txt").Trim()
+          if ($k -ne $env:KEY) { "runtime key $k, expected $env:KEY"; exit 1 }
+          "installed: {0:N1} MB" -f ((Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+      - name: 2. the installed app downloads Procedural Crystal's engine by itself
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\armeniabot Activities"
+          $p = Start-Process "$app\armeniabot Activities.exe" -ArgumentList '--engines-selftest=crystal' -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); 'the self-test did not finish'; exit 1 }
+          $f = "$env:APPDATA\armeniabot Activities\engines\selftest.json"
+          Get-Content $f
+          $r = Get-Content $f | ConvertFrom-Json
+          if (-not $r.ok) { exit 1 }
+          if (-not (Test-Path (Join-Path $r.where.love 'love.exe'))) { 'no love.exe where it says'; exit 1 }
+          Get-ChildItem $r.where.love | Select-Object Name, Length
+      - name: 3. the small update, and one for another runtime that must be refused
+        run: |
+          $p = Start-Process "dist\armeniabot-Activities-Update-$env:KEY.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $p.WaitForExit()
+          "small update exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { exit 1 }
+          Start-Sleep 3
+          Get-Process 'armeniabot Activities' -ErrorAction SilentlyContinue | Stop-Process -Force
+          $p = Start-Process "dist\armeniabot-Activities-Update-0000000000000000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $p.WaitForExit()
+          "wrong-runtime update exit code: $($p.ExitCode) (must not be 0)"
+          if ($p.ExitCode -eq 0) { exit 1 }
+          $app = "$env:LOCALAPPDATA\Programs\armeniabot Activities"
+          if (-not (Test-Path "$app\resources\app.asar")) { 'the app lost its files'; exit 1 }
+      - name: 4. the full installer over it, then uninstall
+        run: |
+          $p = Start-Process dist\armeniabot-Activities-Setup-Full.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $p.WaitForExit()
+          "full installer exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { exit 1 }
+          Start-Sleep 3
+          Get-Process 'armeniabot Activities' -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 2
+          $app = "$env:LOCALAPPDATA\Programs\armeniabot Activities"
+          $u = Get-ChildItem "$app\unins*.exe" | Select-Object -First 1
+          $p = Start-Process $u.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $p.WaitForExit()
+          Start-Sleep 5
+          if (Test-Path "$app\armeniabot Activities.exe") { 'the uninstaller left the app'; exit 1 }
+          'uninstalled'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installer-test-shots
+          path: |
+            shots/
+            dist/sizes.txt
+          retention-days: 3
