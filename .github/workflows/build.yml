@@ -132,7 +132,8 @@ jobs:
         shell: bash
         run: |
           { echo "| file | MB |"; echo "|---|---|"
-            for f in dist/*.exe dist/*.7z dist/engines/*.zip; do [ -f "$f" ] && echo "| $(basename "$f") | $(awk "BEGIN{printf \"%.1f\", $(stat -c%s "$f")/1048576}") |"; done
+            # (no new engine zips on most builds: a glob that matches nothing must not fail the step)
+            for f in dist/*.exe dist/*.7z dist/engines/*.zip; do if [ -f "$f" ]; then echo "| $(basename "$f") | $(awk "BEGIN{printf \"%.1f\", $(stat -c%s "$f")/1048576}") |"; fi; done
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Is the releases token set?
         id: token
