@@ -118,19 +118,19 @@ jobs:
         run: |
           function Run-Setup($exe, $what) {
             $log = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetFileNameWithoutExtension($exe) + '.log')
-            "$what ..."
+            Write-Host "$what ..."
             $p = Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log" -PassThru
             if (-not $p.WaitForExit(240000)) {
-              "$what HUNG. Windows open:"
-              Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "  $($_.ProcessName): $($_.MainWindowTitle)" }
-              if (Test-Path $log) { Get-Content $log -Tail 40 }
+              Write-Host "$what HUNG. Windows open:"
+              Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { Write-Host "  $($_.ProcessName): $($_.MainWindowTitle)" }
+              if (Test-Path $log) { Get-Content $log -Tail 40 | Out-Host }
               $p.Kill(); exit 1
             }
-            "$what exit code: $($p.ExitCode)"
+            Write-Host "$what exit code: $($p.ExitCode)"
             Start-Sleep 4
-            Get-Process 'armeniabot Activities' -ErrorAction SilentlyContinue | Stop-Process -Force
+            Get-Process 'armeniabot Activities' -ErrorAction SilentlyContinue | Stop-Process -Force | Out-Null
             Start-Sleep 2
-            if ($p.ExitCode -ne 0 -and (Test-Path $log)) { Get-Content $log -Tail 15 }
+            if ($p.ExitCode -ne 0 -and (Test-Path $log)) { Get-Content $log -Tail 15 | Out-Host }
             return $p.ExitCode
           }
           $app = "$env:LOCALAPPDATA\Programs\armeniabot Activities"
@@ -142,19 +142,19 @@ jobs:
         run: |
           function Run-Setup($exe, $what) {
             $log = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetFileNameWithoutExtension($exe) + '.log')
-            "$what ..."
+            Write-Host "$what ..."
             $p = Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log" -PassThru
             if (-not $p.WaitForExit(240000)) {
-              "$what HUNG. Windows open:"
-              Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "  $($_.ProcessName): $($_.MainWindowTitle)" }
-              if (Test-Path $log) { Get-Content $log -Tail 40 }
+              Write-Host "$what HUNG. Windows open:"
+              Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { Write-Host "  $($_.ProcessName): $($_.MainWindowTitle)" }
+              if (Test-Path $log) { Get-Content $log -Tail 40 | Out-Host }
               $p.Kill(); exit 1
             }
-            "$what exit code: $($p.ExitCode)"
+            Write-Host "$what exit code: $($p.ExitCode)"
             Start-Sleep 4
-            Get-Process 'armeniabot Activities' -ErrorAction SilentlyContinue | Stop-Process -Force
+            Get-Process 'armeniabot Activities' -ErrorAction SilentlyContinue | Stop-Process -Force | Out-Null
             Start-Sleep 2
-            if ($p.ExitCode -ne 0 -and (Test-Path $log)) { Get-Content $log -Tail 15 }
+            if ($p.ExitCode -ne 0 -and (Test-Path $log)) { Get-Content $log -Tail 15 | Out-Host }
             return $p.ExitCode
           }
           $app = "$env:LOCALAPPDATA\Programs\armeniabot Activities"
