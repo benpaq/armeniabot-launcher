@@ -73,6 +73,8 @@ jobs:
           path: |
             armeniabot-Activities.apk
             old-build-1.apk
+          # (only this run's emulator job needs it: published builds are on the releases repo)
+          retention-days: 1
       - name: Publish (android-${{ github.run_number }})
         if: steps.key.outputs.set == 'yes' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
