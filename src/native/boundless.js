@@ -264,6 +264,11 @@ function createBoundless(opts) {
       if (!S.srv) await listen();
       const fresh = lastBuild !== prep.dir;
       lastBuild = prep.dir;
+      // (the game started again by itself, e.g. stepping into another game, and is already back:
+      // never restart it a second time. The page's go may have come in while the files were checked,
+      // then the game already has it; a second restart left a game waiting for a go that never came)
+      const selfBack = !fresh && S.conn && S.selfRestartAt && Date.now() - S.selfRestartAt < 30000 && S.connAt >= S.selfRestartAt;
+      if (selfBack) { S.selfRestartAt = 0; gameLog('[start] the game came back by itself'); if (S.goWanted && S.waitingGo) sendGo(); return; }
       if (S.conn && S.waitingGo && !fresh) return;                         // (the game started again by itself: it waits for go)
       // (it is starting again by itself and hasn't called back yet: it will, and then waits for go)
       if (!fresh && !S.conn && S.proc && S.proc.exitCode === null && S.selfRestartAt && Date.now() - S.selfRestartAt < 30000) { gameLog('[start] the game is coming back'); return; }
@@ -330,6 +335,7 @@ function createBoundless(opts) {
     }
     function connected() {
       S.waitingGo = true;
+      S.connAt = Date.now();
       gameLog('[line] the game is in');
       say('F', S.view === 'game' ? 'front' : 'hide');   // (build 36: the lobby first, then the game)
       if (S.goWanted) sendGo();
