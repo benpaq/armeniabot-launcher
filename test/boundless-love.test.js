@@ -16,7 +16,7 @@ const ROOT = path.join(__dirname, '..');
 const LOVE = process.env.ARMENIABOT_LOVE || path.join(ROOT, 'native', 'love', process.platform === 'win32' ? 'love.exe' : 'love');
 const noScreen = process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
 
-test('Boundless on the real LÖVE: a restart by itself brings the window back, full screen again', { skip: (!fs.existsSync(LOVE) && 'no LÖVE here') || (noScreen && 'no screen') }, async () => {
+test('Boundless on the real LÖVE: a restart by itself brings the window back, full screen again', { skip: (!fs.existsSync(LOVE) && 'no LÖVE here') || (noScreen && 'no screen') }, async (t) => {
   const files = ['conf.lua', 'main.lua'].map(n => [n, fs.readFileSync(path.join(__dirname, 'fixtures', 'boundless-love', n))]);
   let blob = Buffer.alloc(0);
   const list = files.map(([n, b]) => { const e = [n, blob.length, blob.length + b.length]; blob = Buffer.concat([blob, b]); return e; });
@@ -43,7 +43,10 @@ test('Boundless on the real LÖVE: a restart by itself brings the window back, f
     openPage: () => page, emit: e => { if (e.type === 'ended') ended(); }, log: { info() {}, warn() {}, error() {} }
   });
   const logNow = () => { try { return fs.readFileSync(b.logFile, 'utf8'); } catch { return ''; } };
-  const waitFor = (what, f, ms = 30000) => new Promise((r, j) => { const t0 = Date.now(); const i = setInterval(() => { if (f()) { clearInterval(i); r(); } else if (Date.now() - t0 > ms) { clearInterval(i); j(new Error(what + '\n' + logNow().slice(-3000))); } }, 50); });
+  // a machine with no OpenGL 2.1 (GitHub's Windows runners: GDI Generic 1.1) can't open the game's window at all
+  const NO_GL = /Unable to create OpenGL window/;
+  const waitFor = (what, f, ms = 30000) => new Promise((r, j) => { const t0 = Date.now(); const i = setInterval(() => { if (f() || NO_GL.test(logNow())) { clearInterval(i); r(); } else if (Date.now() - t0 > ms) { clearInterval(i); j(new Error(what + '\n' + logNow().slice(-3000))); } }, 50); });
+  const noGl = () => NO_GL.test(logNow()) && (t.skip('no OpenGL 2.1 on this machine'), true);
   try {
     b.launch({ ticket: '1234567890.99.sig' });
     // the page: start, go, and the game's window in front (you play)
@@ -52,6 +55,7 @@ test('Boundless on the real LÖVE: a restart by itself brings the window back, f
     await waitFor('the game never came in', () => /the game is in/.test(logNow()));
     b.ipc('view', 'game');
     await waitFor('the first run never went full screen and started again', () => sent.some(s => s[0] === 'boundless:link' && s[1] === 'pcgweb:quit'));
+    if (noGl()) return;
     // the page reloads (the lobby's "Restarting…" first, then the game again)
     b.ipc('view', 'page');
     b.ipc('start');
