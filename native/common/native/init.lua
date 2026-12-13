@@ -67,6 +67,16 @@ function N.afterConf()
     if GAME.startHidden and getenv("ARMENIABOT_BRIDGE_PORT") then
       t.window.x, t.window.y = -30000, -30000
       N.hidden, N.offScreen = true, true
+      -- (the game started again by itself a moment ago, e.g. Pokémon Boundless stepping into another game: its window
+      -- comes back where it was, the same size, and full screen again if it was)
+      local was = N.takeWindow()
+      if was then
+        t.window.x, t.window.y, t.window.display = was.x, was.y, was.display or 1
+        if was.w and was.h and not was.full then t.window.width, t.window.height = was.w, was.h end
+        N.offScreen, N.wantFull, N.cameBack = false, was.full and true or nil, true
+        realPrint(("[native] window back from the restart: %d,%d %sx%s%s"):format(was.x, was.y, tostring(was.w),
+          tostring(was.h), was.full and " full screen" or ""))
+      end
     end
   end
   -- the web conf wraps require (its module patches run on every require); this goes round it, once more
@@ -84,6 +94,45 @@ function N.afterConf()
     end
     return unpack(r)
   end
+end
+
+-- ---- the window across a restart the game makes itself (love.event.quit("restart")): LÖVE closes it and makes a new
+-- one from conf.lua, so where it was and whether it was full screen are kept in a small file for the new one
+local function windowFile()
+  -- (beside the game's files, its working folder: not /tmp, which is the native layer's own, in memory)
+  local key = getenv("ARMENIABOT_BRIDGE_KEY")
+  if not key then return nil end
+  return "armeniabot-window-" .. key:sub(1, 12) .. ".txt"
+end
+function N.keepWindow()
+  local f = windowFile()
+  if not (f and love.window and love.window.isOpen and love.window.isOpen()) then return end
+  pcall(function()
+    local x, y, display = love.window.getPosition()
+    local w, h, flags = love.window.getMode()
+    local full = flags.fullscreen and 1 or 0
+    -- (a window that never showed is still off screen: nothing to keep)
+    if x < -10000 or y < -10000 then return end
+    if full == 1 then
+      -- (full screen: the window it goes back to when full screen is switched off is the middle of the screen)
+      local dw, dh = love.window.getDesktopDimensions(display)
+      w, h = GAME.width or 960, GAME.height or 864
+      x, y = math.max(0, math.floor((dw - w) / 2)), math.max(0, math.floor((dh - h) / 2))
+    end
+    local out = io.open(f, "w")
+    if out then out:write(("%d %d %d %d %d %d %d\n"):format(os.time(), x, y, display or 1, w, h, full)); out:close() end
+  end)
+end
+function N.takeWindow()
+  local f = windowFile()
+  local inp = f and io.open(f, "r")
+  if not inp then return nil end
+  local line = inp:read("*l") or ""
+  inp:close()
+  os.remove(f)
+  local at, x, y, display, w, h, full = line:match("^(%d+) (%-?%d+) (%-?%d+) (%d+) (%d+) (%d+) (%d)")
+  if not at or math.abs(os.time() - tonumber(at)) > 120 then return nil end
+  return { x = tonumber(x), y = tonumber(y), display = tonumber(display), w = tonumber(w), h = tonumber(h), full = full == "1" }
 end
 
 -- ---- LÖVE's own functions the native layer needs (called often; does each thing once)
@@ -113,6 +162,7 @@ function N.hook()
     local quit = love.event.quit
     love.event.quit = function(how, ...)
       N.quitHow = how
+      if how == "restart" and not N.appQuit then N.keepWindow() end
       return quit(how, ...)
     end
   end
@@ -244,10 +294,13 @@ local function applyHidden()
   shownHidden = want
   local sdl = require("native.sdl")
   if want then sdl.hide() return end
-  if N.offScreen then
+  -- (still off screen, by the start or anything else: the middle of the screen, where it can be seen)
+  local okP, px, py = pcall(love.window.getPosition)
+  if N.offScreen or (okP and ((px or 0) < -10000 or (py or 0) < -10000)) then
     N.offScreen = false
     pcall(function()
       local _, _, display = love.window.getPosition()
+      if not display or display < 1 or display > love.window.getDisplayCount() then display = 1 end
       local dw, dh = love.window.getDesktopDimensions(display)
       local w, h = love.window.getMode()
       love.window.setPosition(math.max(0, math.floor((dw - w) / 2)), math.max(0, math.floor((dh - h) / 2)), display)
@@ -256,9 +309,45 @@ local function applyHidden()
   sdl.show()
   pcall(love.window.restore)
   sdl.raise()
+  -- (it was full screen before the restart: full screen again, told to the game like F11 is)
+  if N.wantFull then
+    N.wantFull = nil
+    if pcall(love.window.setFullscreen, true, "desktop") then Overlay().resizeIn = 2 end
+  end
+  pcall(function()
+    local x, y = love.window.getPosition()
+    local w, h, flags = love.window.getMode()
+    local msg = ("[native] window shown at %d,%d %dx%d%s%s"):format(x, y, w, h, flags.fullscreen and " full screen" or "",
+      N.cameBack and " (where it was before the restart)" or "")
+    N.cameBack = nil
+    realPrint(msg)
+    if Bridge.up then Bridge.send("L", "", msg) end
+  end)
+end
+-- (slow frames are logged, at most every 10 s: choppy music on a PC means the game isn't keeping up)
+local slow = { t0 = nil, n = 0, last = nil, said = -100 }
+local function watchFrames()
+  if not (love.timer and love.timer.getTime) then return end
+  local now = love.timer.getTime()
+  if slow.last then
+    local dt = now - slow.last
+    slow.t0 = slow.t0 or now
+    if dt > 0.05 then slow.n = slow.n + 1 end
+    if now - slow.t0 >= 2 then
+      if slow.n >= 10 and now - slow.said >= 10 then
+        slow.said = now
+        local msg = ("[native] slow frames: %d over 50 ms in 2 s (window %s)"):format(slow.n, N.hidden and "hidden" or "shown")
+        realPrint(msg)
+        if Bridge.up then Bridge.send("L", "", msg) end
+      end
+      slow.t0, slow.n = now, 0
+    end
+  end
+  slow.last = now
 end
 function N.frame()
   N.hook()
+  watchFrames()
   applyHidden()
   watchCallbacks()
   Bridge.pump()
