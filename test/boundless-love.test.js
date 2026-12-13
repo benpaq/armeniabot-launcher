@@ -71,6 +71,7 @@ test('Boundless on the real LÖVE: a restart by itself brings the window back, f
     await Promise.race([done, new Promise(r => setTimeout(r, 8000))]);
     srv.close();
     delete process.env.BL_TEST_PHASE;
-    if (!process.env.BL_KEEP) fs.rmSync(data, { recursive: true, force: true });
+    // (Windows: LÖVE may still hold its folder a moment after it ends; never let that hide the real result)
+    if (!process.env.BL_KEEP) try { fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch (e) { console.log('could not remove ' + data + ': ' + e.code); }
   }
 });
