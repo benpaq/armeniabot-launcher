@@ -271,7 +271,8 @@ function createBoundless(opts) {
       if (selfBack) { S.selfRestartAt = 0; gameLog('[start] the game came back by itself'); if (S.goWanted && S.waitingGo) sendGo(); return; }
       if (S.conn && S.waitingGo && !fresh) return;                         // (the game started again by itself: it waits for go)
       // (it is starting again by itself and hasn't called back yet: it will, and then waits for go)
-      if (!fresh && !S.conn && S.proc && S.proc.exitCode === null && S.selfRestartAt && Date.now() - S.selfRestartAt < 30000) { gameLog('[start] the game is coming back'); return; }
+      // (also when the old game's line hasn't closed yet: a quick reload can come before the new one calls back)
+      if (!fresh && (!S.conn || !(S.connAt >= S.selfRestartAt)) && S.proc && S.proc.exitCode === null && S.selfRestartAt && Date.now() - S.selfRestartAt < 30000) { gameLog('[start] the game is coming back'); return; }
       if (S.proc && S.proc.exitCode === null) {
         if (S.conn && !fresh) { gameLog('[start] the game starts again'); S.waitingGo = false; say('X', 'restart'); return; }
         // (a new build on the bot, or the game isn't talking: a new one)
