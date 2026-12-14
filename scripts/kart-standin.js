@@ -66,7 +66,7 @@ async function build() {
 // KART_DIAG=1: before the races, each side plays the race's inputs alone (RB_MODE=netref: no network, no
 // rollback) and prints every frame's checksum and its parts; the first frame where the PC and browser builds (or two
 // PC runs) differ is shown. Same inputs, same code: any difference is a build or timing one, not the network's.
-const DIAG_ENV = { RB_MODE: 'netref', RB_ALL: '1', RB_PARTS: '1', RB_WORK: '50', RB_DELAY: '4', GCN_WRITE_WATCH: '1' };
+const DIAG_ENV = { GCN_CATCHUP: '0', RB_MODE: 'netref', RB_ALL: '1', RB_PARTS: '1', RB_WORK: '50', RB_DELAY: '4', GCN_WRITE_WATCH: '1' };
 function frameLines(lines) {
   const by = new Map();
   for (const l of lines) { const m = /\[rbtest\] (?:frame|parts) (\d+) (.*)$/.exec(l); if (m) by.set(m[1] + (l.includes(' parts ') ? 'p' : 'h'), m[2]); }
@@ -178,14 +178,16 @@ async function race(exe, pcSlot, browser) {
   });
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   await new Promise(r => setTimeout(r, 800));
-  const env = `RB_MODE=net,RB_SLOT=${w},RB_ADMISSION=${adm[w]},MKDD_NET_ROOM_ID=${id},RB_DELAY=4,RB_WORK=50,GCN_WRITE_WATCH=1`;
+  const env = `RB_MODE=net,RB_SLOT=${w},RB_ADMISSION=${adm[w]},MKDD_NET_ROOM_ID=${id},RB_DELAY=4,RB_WORK=50,GCN_WRITE_WATCH=1,GCN_CATCHUP=0`;
   const pg = await browser.newPage({ viewport: { width: 760, height: 330 } });
   await pg.goto(`http://127.0.0.1:${port}/kart/index.html?frames=${FRAMES}&lag=60&jitter=20&env=${encodeURIComponent(env)}`);
   const run = fs.mkdtempSync(path.join(work, 'run-'));
   const genv = { ...process.env, RB_MODE: 'net', RB_SLOT: String(s), RB_ADMISSION: adm[s], MKDD_NET_ROOM_ID: id, RB_DELAY: '4', RB_WORK: '50', RB_FRAMES: FRAMES,
     MKDD_BRIDGE: `${srv.address().port}:${key}`, MKDD_PAGE_FILES: run, GCN_GAME_IMAGE: standinDisc(path.join(run, 'disc.iso')),
     // (what kart.js adds for a rollback race)
-    GCN_OWNED_STACKS: '1', GCN_WRITE_WATCH: '1', SDL_AUDIODRIVER: 'dummy' };
+    GCN_OWNED_STACKS: '1', GCN_WRITE_WATCH: '1', SDL_AUDIODRIVER: 'dummy',
+    // (the game turns the clock's catch-up off itself when a race boots; the stand-in has no such boot)
+    GCN_CATCHUP: '0' };
   const g = spawn(exe, ['--no-input-log'], { env: genv, cwd: run });
   const done = { pc: null, web: null };
   let out = '', seen = 0;

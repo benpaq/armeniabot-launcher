@@ -21,6 +21,7 @@
 #include <ctime>
 
 void threads_on_coordinator(void (*callback)(void*), void* argument);
+void clock_set_catchup(bool enabled);
 
 static uint32_t mix(uint32_t x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
 // the real input of frame f: held for a while, then changes (like a pad)
@@ -302,6 +303,9 @@ extern "C" void rb_boundary(CPU* c) {
         const char* m = getenv("RB_MODE");
         T.mode = !m ? 0 : !strcmp(m, "rb") ? 1 : !strcmp(m, "refcap") ? 2 : !strcmp(m, "refguard") ? 3 : !strcmp(m, "refboth") ? 4 : !strcmp(m, "net") ? 5 : !strcmp(m, "netref") ? 6 : 0;
         if (const char* n = getenv("RB_FRAMES")) T.frames = strtoull(n, nullptr, 10);
+        // (again here: rb_boot_ below runs at static start-up, and the runtime's own g_catchup initializer, in
+        // another file, may run after it and turn the host-dependent jumps back on: the PC build's link order did)
+        clock_set_catchup(false);
         mem_w32(0x8010103Cu, getenv("RB_WORK") ? (uint32_t)atoi(getenv("RB_WORK")) : 100u);   // WORKER's job size, percent
         diagnostic_log("[rbtest] mode=%s frames=%llu memory=%s\n", T.mode ? "rb" : "ref", (unsigned long long)T.frames, checkpoint_memory_enabled() ? "dirty pages" : "full copy");
     }
