@@ -1,0 +1,799 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 46c6f75..6e907cf 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -4,6 +4,14 @@ if(NOT CMAKE_BUILD_TYPE)
+   set(CMAKE_BUILD_TYPE RelWithDebInfo)
+ endif()
+ 
++# GCN_PAGE_HOST (armeniabot PC app, 2026-12-14): the Windows build whose online side is the
++# bot's own Mario Kart page, as in the browser: room requests, the race relay and the page's
++# hooks go over a local line to the app (runtime/web/page_host.cpp), which hands them to the
++# page in its window. Everything else (threads, drawing, sound, the disc) is the PC build's own.
++option(GCN_PAGE_HOST "Online through the armeniabot app's page (MKDD_BRIDGE)" OFF)
++if(GCN_PAGE_HOST)
++  add_compile_definitions(GCN_PAGE_HOST=1)
++endif()
+ # Everything that is not specific to Mario Kart: Double Dash!! lives in gcn-recomp (a
+ # submodule): the recompiler, the GameCube runtime, the renderer and the frontends. See its
+ # README.
+@@ -34,6 +42,18 @@ execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/build
+ if(NOT MKDD_ID_RESULT EQUAL 0)
+   message(FATAL_ERROR "Could not generate the local-build compatibility identity")
+ endif()
++# MKDD_COMPAT_ID: the room/race id this build answers to, in place of its own. The app's PC
++# build races browser players whose builds come from the same kit (its source plus only the
++# PC host's line), so it takes their id: the kit's browser build id (engines/kart/pins.json).
++set(MKDD_COMPAT_ID "" CACHE STRING "Race compatibility id to use instead of this build's own (16 hex)")
++if(MKDD_COMPAT_ID)
++  if(NOT MKDD_COMPAT_ID MATCHES "^[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$")
++    message(FATAL_ERROR "MKDD_COMPAT_ID must be 16 lowercase hex digits")
++  endif()
++  message(STATUS "Own build id ${MKDD_BUILD_ID}; races as ${MKDD_COMPAT_ID}")
++  set(MKDD_BUILD_ID ${MKDD_COMPAT_ID})
++  file(WRITE "${CMAKE_BINARY_DIR}/identity/build_identity.h" "#pragma once\n#define MKDD_BUILD_ID \"${MKDD_COMPAT_ID}\"\n")
++endif()
+ message(STATUS "Online build compatibility: ${MKDD_BUILD_ID}")
+ 
+ gcn_add_game(
+diff --git a/gcn-recomp/recomp/recomp.py b/gcn-recomp/recomp/recomp.py
+index e889aef..1d1f85d 100644
+--- a/gcn-recomp/recomp/recomp.py
++++ b/gcn-recomp/recomp/recomp.py
+@@ -19,6 +19,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
+ FUNCS_PER_FILE = 150
+ 
+ 
++
++def write_if_changed(path, text):
++    """Writes a generated file only when it changed, so a second configure (a newer port on the
++    same disc) leaves the compiled game code alone and only what changed is compiled again."""
++    try:
++        with open(path, 'r', newline='') as f:
++            if f.read() == text:
++                return
++    except OSError:
++        pass
++    with open(path, 'w', newline='') as f:
++        f.write(text)
++
+ def load_kv(path):
+     """addr name lines -> {addr: name}"""
+     out = {}
+@@ -527,7 +540,7 @@ def main():
+                 table.append(f'\t{{0x{e:08X}u, {cname(e)}, "{nm}"}},')
+         fn = f'recomp_{k // FUNCS_PER_FILE:03d}.c'
+         files.append(fn)
+-        open(os.path.join(outdir, fn), 'w').write('\n'.join(out) + '\n')
++        write_if_changed(os.path.join(outdir, fn), '\n'.join(out) + '\n')
+ 
+     # tail calls to f.end for the very last function may reference an unknown symbol
+     table.append('};')
+@@ -558,9 +571,9 @@ def main():
+                      ', '.join(f'{{{s}u, 0x{c:08X}u, 0x{sz:X}u, {int(e)}u}}' for s, c, sz, e in secs) + '}},')
+     table.append('\t{0, 0, 0, {{0, 0, 0, 0}}}};')
+     table.append(f'const uint32_t g_recomp_rel_count = {len(rels)};')
+-    open(os.path.join(outdir, 'recomp_funcs.h'), 'w').write('\n'.join(header) + '\n')
+-    open(os.path.join(outdir, 'recomp_table.c'), 'w').write('\n'.join(table) + '\n')
+-    open(os.path.join(outdir, 'sources.cmake'), 'w').write(
++    write_if_changed(os.path.join(outdir, 'recomp_funcs.h'), '\n'.join(header) + '\n')
++    write_if_changed(os.path.join(outdir, 'recomp_table.c'), '\n'.join(table) + '\n')
++    write_if_changed(os.path.join(outdir, 'sources.cmake'),
+         'set(RECOMP_SOURCES\n' + '\n'.join(f'  ${{RECOMP_GEN_DIR}}/{f}' for f in files + ['recomp_table.c']) + '\n)\n')
+ 
+     print(f'functions: {len(funcs)}  jumptable targets: {jt_count}  extra indirect targets: {extra_targets}', file=sys.stderr)
+diff --git a/gcn-recomp/runtime/cpu.cpp b/gcn-recomp/runtime/cpu.cpp
+index e56cd0f..1c0b131 100644
+--- a/gcn-recomp/runtime/cpu.cpp
++++ b/gcn-recomp/runtime/cpu.cpp
+@@ -105,7 +105,7 @@ void fatal(const char* fmt, ...) {
+ // Memory: reserve 1GB, commit RAM at 0 and locked cache at 0x20000000.
+ // ---------------------------------------------------------------------------
+ void mem_init() {
+-#if defined(__wasm_relaxed_simd__)
++#if defined(__wasm_relaxed_simd__) || (defined(GCN_PAGE_HOST) && (defined(__x86_64__) || defined(_M_X64)))
+     fprintf(stderr, "[cpu] multiply-add: %s\n", g_fma_fused ? "the processor's own (FMA)" : "exact in software (this processor has no FMA; slower)");
+ #endif
+     const size_t reserve = 0x40000000;
+@@ -743,3 +743,12 @@ static int fma_fused_test() {
+ }
+ extern "C" int g_fma_fused = fma_fused_test();
+ #endif
++#if defined(GCN_PAGE_HOST) && (defined(__x86_64__) || defined(_M_X64)) && (defined(__clang__) || defined(__GNUC__))
++// (the PC app's build: recomp.h) does this processor have FMA, and is it the one rounding?
++static int fma_fused_native() {
++    if (!__builtin_cpu_supports("fma")) return 0;
++    volatile double a = 1.0 + 0x1p-27, b = 1.0 - 0x1p-27, c = -1.0;
++    return ppc_fma_hw(a, b, c) == -0x1p-54;
++}
++extern "C" int g_fma_fused = fma_fused_native();
++#endif
+diff --git a/gcn-recomp/runtime/net/peer_link.cpp b/gcn-recomp/runtime/net/peer_link.cpp
+index 5447227..9ea3396 100644
+--- a/gcn-recomp/runtime/net/peer_link.cpp
++++ b/gcn-recomp/runtime/net/peer_link.cpp
+@@ -1,7 +1,7 @@
+ #include "peer_link.h"
+ // The browser build has no sockets or threads: peer_link_web.cpp carries the same
+ // interface through the page's relay instead.
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) && !defined(GCN_PAGE_HOST)
+ #include <atomic>
+ #include <condition_variable>
+ #include <deque>
+@@ -419,4 +419,4 @@ bool PeerLink::exchange_sync(uint64_t tick, uint64_t hash, const uint8_t local[2
+     return true;
+ }
+ }
+-#endif  // !__EMSCRIPTEN__
++#endif  // !__EMSCRIPTEN__ && !GCN_PAGE_HOST
+diff --git a/gcn-recomp/runtime/net/peer_link_web.cpp b/gcn-recomp/runtime/net/peer_link_web.cpp
+index 370c364..73f2bcc 100644
+--- a/gcn-recomp/runtime/net/peer_link_web.cpp
++++ b/gcn-recomp/runtime/net/peer_link_web.cpp
+@@ -7,7 +7,7 @@
+ //   to the relay    [1][tick u32][state checksum u64][input 2 bytes]       15 bytes
+ //   from the relay  [2][tick u32][state checksum u64][inputs 2 per slot]   45 bytes
+ // The race is named by MKDD_NET_ROOM_ID; the seat's admission ticket proves the seat.
+-#ifdef __EMSCRIPTEN__
++#if defined(__EMSCRIPTEN__) || defined(GCN_PAGE_HOST)
+ #include "peer_link.h"
+ #include "../web/web.h"
+ #include <chrono>
+diff --git a/gcn-recomp/runtime/recomp.h b/gcn-recomp/runtime/recomp.h
+index 3f180b5..f1d7aa1 100644
+--- a/gcn-recomp/runtime/recomp.h
++++ b/gcn-recomp/runtime/recomp.h
+@@ -304,6 +304,19 @@ static inline double ppc_fma(double a, double b, double c) {
+             wasm_f64x2_relaxed_madd(wasm_f64x2_splat(a), wasm_f64x2_splat(b), wasm_f64x2_splat(c)), 0);
+     return fma(a, b, c);
+ }
++#elif defined(GCN_PAGE_HOST) && (defined(__x86_64__) || defined(_M_X64)) && (defined(__clang__) || defined(__GNUC__))
++/* The armeniabot PC app's build races browser players (who take the relaxed form above), so it
++   takes the same single rounding the same way: the processor's own fused instruction where it
++   has one (cpu.cpp tests once), else the C library's exact one. Never a multiply then an add. */
++#include <immintrin.h>
++extern int g_fma_fused;
++__attribute__((target("fma"))) static inline double ppc_fma_hw(double a, double b, double c) {
++    return _mm_cvtsd_f64(_mm_fmadd_sd(_mm_set_sd(a), _mm_set_sd(b), _mm_set_sd(c)));
++}
++static inline double ppc_fma(double a, double b, double c) {
++    if (GCN_LIKELY(g_fma_fused)) return ppc_fma_hw(a, b, c);
++    return fma(a, b, c);
++}
+ #else
+ #define ppc_fma(a, b, c) fma((a), (b), (c))
+ #endif
+diff --git a/gcn-recomp/runtime/web/page_host.cpp b/gcn-recomp/runtime/web/page_host.cpp
+new file mode 100644
+index 0000000..6e26fd1
+--- /dev/null
++++ b/gcn-recomp/runtime/web/page_host.cpp
+@@ -0,0 +1,312 @@
++// The armeniabot PC app's build (GCN_PAGE_HOST, 2026-12-14): the browser build's online side
++// (web.h: the page's room service, its race relay, starting over, the page's hooks) on a PC
++// build. The bot's own Mario Kart page runs in a window of the app's and does for this game
++// what it does for mkdd.wasm in a browser; this file carries the game's half to it over a
++// local TCP line. Everything else (threads, drawing, sound, the disc, saves) is the PC build's.
++//
++// MKDD_BRIDGE=<port>:<key>  the app's line on 127.0.0.1 (the game says the key first)
++// MKDD_PAGE_FILES=<folder>  where the page writes files for the game (avatars/<id>.rgba ...)
++//
++// Messages, both ways: [u32 length][u8 type][payload], little-endian, length counts type+payload.
++//   game -> app  'h' key | 'S' u32 call, path \0 body | 'O' path \0 hello | 'W' bytes | 'X'
++//                'G' name \0 arg | 'L' KEY=VALUE lines (the game then exits)
++//   app -> game  's' u32 call, i32 status, body | 'r' i32 state, u32 players, slot, delay, error
++//                'm' bytes (a relay message) | 'q' (quit now)
++#if defined(GCN_PAGE_HOST) && !defined(__EMSCRIPTEN__)
++#include "web.h"
++#include <atomic>
++#include <chrono>
++#include <condition_variable>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <deque>
++#include <map>
++#include <mutex>
++#include <string>
++#include <thread>
++#include <vector>
++#ifdef _WIN32
++#define WIN32_LEAN_AND_MEAN
++#define NOMINMAX
++#include <winsock2.h>
++#include <ws2tcpip.h>
++typedef SOCKET sock_t;
++static const sock_t kNoSock = INVALID_SOCKET;
++static void sock_close(sock_t s) { closesocket(s); }
++#else
++#include <arpa/inet.h>
++#include <netinet/in.h>
++#include <netinet/tcp.h>
++#include <sys/socket.h>
++#include <unistd.h>
++typedef int sock_t;
++static const sock_t kNoSock = -1;
++static void sock_close(sock_t s) { close(s); }
++#endif
++
++extern char** environ;
++
++namespace {
++struct Call { bool done = false; int status = 0; std::string body; };
++struct Relay {
++    int state = -1;   // none yet
++    unsigned players = 0, slot = 0, delay = 0;
++    std::string error;
++    std::deque<std::vector<uint8_t>> queue;
++};
++
++std::mutex m;                 // everything below
++std::condition_variable cv;   // anything arrived
++std::mutex send_lock;
++sock_t sock = kNoSock;
++bool tried = false, lost = false;
++std::map<int, Call> calls;
++int next_call = 1;
++Relay relay;
++unsigned relay_gen = 0;       // relay links opened so far (an answer for an older one is dropped)
++
++void put32(std::string& s, uint32_t v) { for (int i = 0; i < 4; ++i) s += char((v >> (8 * i)) & 255); }
++uint32_t get32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
++
++bool send_all(const char* data, size_t n) {
++    while (n) {
++        const int k = send(sock, data, int(n > 65536 ? 65536 : n), 0);
++        if (k <= 0) return false;
++        data += k; n -= size_t(k);
++    }
++    return true;
++}
++void say(char type, const std::string& payload) {
++    std::string msg;
++    put32(msg, uint32_t(payload.size() + 1));
++    msg += type;
++    msg += payload;
++    std::lock_guard<std::mutex> g(send_lock);
++    if (sock == kNoSock) return;
++    if (!send_all(msg.data(), msg.size())) fprintf(stderr, "[page-host] the app's line is gone\n");
++}
++
++void lose(const char* why) {
++    std::lock_guard<std::mutex> g(m);
++    if (lost) return;
++    lost = true;
++    fprintf(stderr, "[page-host] %s\n", why);
++    for (auto& [id, c] : calls) if (!c.done) { c.done = true; c.status = 0; c.body = "{\"error\":\"service-unavailable\"}"; }
++    if (relay.state >= 0) { relay.state = -1; if (relay.error.empty()) relay.error = "The connection to the race closed."; }
++    cv.notify_all();
++}
++
++void on_message(char type, const uint8_t* p, size_t n) {
++    if (type == 'q') {
++        fprintf(stderr, "[page-host] the app asked the game to close\n");
++        fflush(stderr); fflush(stdout);
++        _Exit(0);
++    }
++    std::lock_guard<std::mutex> g(m);
++    if (type == 's' && n >= 8) {
++        auto it = calls.find(int(get32(p)));
++        if (it != calls.end()) { it->second.status = int(get32(p + 4)); it->second.body.assign((const char*)p + 8, n - 8); it->second.done = true; }
++    } else if (type == 'r' && n >= 20) {
++        if (get32(p) != relay_gen) return;   // (for a link that's been closed since)
++        const int state = int(get32(p + 4));
++        relay.players = get32(p + 8); relay.slot = get32(p + 12); relay.delay = get32(p + 16);
++        if (state < 0 && relay.error.empty()) relay.error.assign((const char*)p + 20, n - 20);
++        if (relay.state >= 0 || state < 0) relay.state = state;
++    } else if (type == 'm' && n >= 4) {
++        if (get32(p) != relay_gen) return;
++        relay.queue.emplace_back(p + 4, p + n);
++    }
++    cv.notify_all();
++}
++
++void reader() {
++    std::vector<uint8_t> buf;
++    uint8_t chunk[65536];
++    for (;;) {
++        const int k = recv(sock, (char*)chunk, sizeof(chunk), 0);
++        if (k <= 0) { lose("the app's line closed"); return; }
++        buf.insert(buf.end(), chunk, chunk + k);
++        size_t at = 0;
++        while (buf.size() - at >= 5) {
++            const uint32_t len = get32(buf.data() + at);
++            if (len < 1 || len > (64u << 20)) { lose("bad message on the app's line"); return; }
++            if (buf.size() - at < 4 + size_t(len)) break;
++            on_message(char(buf[at + 4]), buf.data() + at + 5, len - 1);
++            at += 4 + len;
++        }
++        buf.erase(buf.begin(), buf.begin() + at);
++    }
++}
++
++// The line, opened the first time anything needs it. Without MKDD_BRIDGE (the game started on
++// its own) there is none: online play then answers "service-unavailable", as a page without
++// a service would.
++bool line() {
++    {
++        std::lock_guard<std::mutex> g(m);
++        if (tried) return sock != kNoSock && !lost;
++        tried = true;
++    }
++    const char* bridge = getenv("MKDD_BRIDGE");
++    const char* colon = bridge ? strchr(bridge, ':') : nullptr;
++    if (!colon) { fprintf(stderr, "[page-host] no MKDD_BRIDGE: online play is off\n"); return false; }
++#ifdef _WIN32
++    WSADATA wsa;
++    WSAStartup(MAKEWORD(2, 2), &wsa);
++#endif
++    sock_t s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
++    sockaddr_in a{};
++    a.sin_family = AF_INET;
++    a.sin_port = htons((unsigned short)atoi(bridge));
++    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++    if (s == kNoSock || connect(s, (sockaddr*)&a, sizeof(a)) != 0) {
++        if (s != kNoSock) sock_close(s);
++        fprintf(stderr, "[page-host] could not reach the app on port %d\n", atoi(bridge));
++        std::lock_guard<std::mutex> g(m);
++        lost = true;
++        return false;
++    }
++    int one = 1;
++    setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (const char*)&one, sizeof(one));
++    { std::lock_guard<std::mutex> g(send_lock); sock = s; }
++    say('h', colon + 1);
++    std::thread(reader).detach();
++    fprintf(stderr, "[page-host] on the app's line\n");
++    return true;
++}
++const bool opened_early = [] { if (getenv("MKDD_BRIDGE")) line(); return true; }();
++}  // namespace
++
++void page_host_hook(const char* name, const char* arg) {
++    if (!line()) return;
++    say('G', std::string(name) + '\0' + (arg ? arg : ""));
++}
++std::string page_host_dir(const char* name) {
++    const char* base = getenv("MKDD_PAGE_FILES");
++    std::string dir = base && *base ? base : ".";
++    if (dir.back() != '/' && dir.back() != '\\') dir += '/';
++    return dir + name + '/';
++}
++
++double web_now_ms() {
++    using namespace std::chrono;
++    return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
++}
++// A wait on a game thread: 0 waits only until something comes from the app (at most 1 ms).
++void web_sleep_ms(double ms) {
++    if (ms >= 1) { std::this_thread::sleep_for(std::chrono::microseconds(int64_t(ms * 1000))); return; }
++    std::unique_lock<std::mutex> g(m);
++    const size_t queued = relay.queue.size();
++    cv.wait_for(g, std::chrono::milliseconds(1), [&] { return relay.queue.size() != queued || lost; });
++}
++
++int web_service_start(const std::string& path, const std::string& body) {
++    int id;
++    {
++        std::lock_guard<std::mutex> g(m);
++        id = next_call++;
++        calls[id] = Call{};
++    }
++    if (!line()) {
++        std::lock_guard<std::mutex> g(m);
++        calls[id] = Call{true, 0, "{\"error\":\"service-unavailable\"}"};
++        return id;
++    }
++    std::string payload;
++    put32(payload, uint32_t(id));
++    payload += path; payload += '\0'; payload += body;
++    say('S', payload);
++    return id;
++}
++bool web_service_poll(int id, int& status, std::string& body) {
++    std::lock_guard<std::mutex> g(m);
++    auto it = calls.find(id);
++    if (it == calls.end()) { status = 0; body = "{\"error\":\"service-unavailable\"}"; return true; }
++    if (!it->second.done) return false;
++    status = it->second.status; body = std::move(it->second.body);
++    calls.erase(it);
++    return true;
++}
++std::string web_service_call(const std::string& path, const std::string& body, int& status) {
++    const int id = web_service_start(path, body);
++    std::string reply;
++    for (;;) {
++        if (web_service_poll(id, status, reply)) return reply;
++        std::unique_lock<std::mutex> g(m);
++        cv.wait_for(g, std::chrono::milliseconds(20));
++    }
++}
++
++void web_relay_open(const std::string& path, const std::string& hello) {
++    unsigned gen;
++    {
++        std::lock_guard<std::mutex> g(m);
++        gen = ++relay_gen;
++        relay = Relay{};
++        relay.state = 0;
++    }
++    if (!line()) { std::lock_guard<std::mutex> g(m); relay.state = -1; relay.error = "This game was started without the app: no race connection."; return; }
++    std::string payload;
++    put32(payload, gen);
++    payload += path; payload += '\0'; payload += hello;
++    say('O', payload);
++}
++int web_relay_state(unsigned& players, unsigned& slot, unsigned& delay, std::string& error) {
++    std::lock_guard<std::mutex> g(m);
++    players = relay.players; slot = relay.slot; delay = relay.delay;
++    // queued input still counts while it lasts: the race can finish what arrived
++    const int s = relay.state < 0 && !relay.queue.empty() ? 1 : relay.state;
++    if (s < 0) error = relay.error.empty() ? "No race connection." : relay.error;
++    return s;
++}
++void web_relay_send(const void* data, size_t size) {
++    unsigned gen;
++    { std::lock_guard<std::mutex> g(m); if (relay.state < 0) return; gen = relay_gen; }
++    std::string payload;
++    put32(payload, gen);
++    payload.append((const char*)data, size);
++    say('W', payload);
++}
++int web_relay_recv(void* data, size_t size) {
++    std::lock_guard<std::mutex> g(m);
++    if (relay.queue.empty()) return relay.state < 0 ? -1 : 0;
++    auto msg = std::move(relay.queue.front());
++    relay.queue.pop_front();
++    if (msg.size() > size) return -1;
++    memcpy(data, msg.data(), msg.size());
++    return int(msg.size());
++}
++void web_relay_close() {
++    unsigned gen;
++    {
++        std::lock_guard<std::mutex> g(m);
++        if (relay.state == -1 && relay.queue.empty() && relay.error.empty()) return;   // none open
++        gen = relay_gen;
++        relay = Relay{};
++        ++relay_gen;
++    }
++    std::string payload;
++    put32(payload, gen);
++    say('X', payload);
++}
++
++// Starting over (into a race, or back to the room after one): the browser build hands the
++// page its whole environment and the page starts the next game; here the app does, with the
++// page deciding, and this game ends now.
++void web_relaunch() {
++    std::string env;
++    for (char** e = environ; e && *e; ++e) {
++        if (strncmp(*e, "GCN_DISC_OVERLAY=", 17) && strncmp(*e, "MKDD_BRIDGE=", 12)) { env += *e; env += '\n'; }
++    }
++    if (line()) {
++        say('L', env);
++        fprintf(stderr, "[page-host] starting over: the app starts the next game\n");
++    } else fprintf(stderr, "[page-host] starting over needs the app\n");
++    fflush(stderr); fflush(stdout);
++    // (give the line a moment to carry it, then go: an exit with the game's threads running
++    // can crash in teardown, so none is done)
++    std::this_thread::sleep_for(std::chrono::milliseconds(150));
++    _Exit(0);
++}
++#endif  // GCN_PAGE_HOST && !__EMSCRIPTEN__
+diff --git a/gcn-recomp/runtime/web/web.h b/gcn-recomp/runtime/web/web.h
+index 4ec2256..371561c 100644
+--- a/gcn-recomp/runtime/web/web.h
++++ b/gcn-recomp/runtime/web/web.h
+@@ -68,3 +68,26 @@ void web_relay_close();
+ // Start the game again with this environment (all of it, as KEY=VALUE lines): what a
+ // native build does by launching itself again. Never returns.
+ [[noreturn]] void web_relaunch();
++
++// ---- The armeniabot PC app's build (GCN_PAGE_HOST, page_host.cpp) ----
++// A Windows build whose online side is the bot's own page, in a window of the app's: the
++// online functions above go over a local line to the app (MKDD_BRIDGE=<port>:<key>), which
++// hands them to the page and its answers back. These two are its only additions.
++#if defined(GCN_PAGE_HOST) && !defined(__EMSCRIPTEN__)
++// What the browser build calls Module.<name>(arg): kartStage, kartLibrary, kartTrack, kartAvatar.
++void page_host_hook(const char* name, const char* arg);
++// The folder the page writes files for the game into (MKDD_PAGE_FILES/<name>/, e.g. the
++// players' pictures), with a slash at the end.
++std::string page_host_dir(const char* name);
++#ifdef _WIN32
++// (the browser build's setenv/unsetenv, which Windows calls _putenv_s)
++#include <stdlib.h>
++static inline int gcn_setenv(const char* key, const char* value, int overwrite) {
++    if (!overwrite && getenv(key)) return 0;
++    return _putenv_s(key, value);
++}
++static inline int gcn_unsetenv(const char* key) { return _putenv_s(key, ""); }
++#define setenv gcn_setenv
++#define unsetenv gcn_unsetenv
++#endif
++#endif
+diff --git a/src/classic_production.inc b/src/classic_production.inc
+index 0ccec85..f42a6a8 100644
+--- a/src/classic_production.inc
++++ b/src/classic_production.inc
+@@ -31,6 +31,12 @@ uint32_t classic_host_image(CPU* c,uint32_t resource,unsigned width,unsigned hei
+ // "RGA1", width 64, height 64 (u32 each), then 64x64 RGBA bytes.
+ #ifdef __EMSCRIPTEN__
+ EM_JS(void, mkdd_avatar_wanted, (const char* id), { if (Module.kartAvatar) Module.kartAvatar(UTF8ToString(id)); });
++#define CLASSIC_AVATAR_DIR std::string("/avatars/")
++#elif defined(GCN_PAGE_HOST)
++// the armeniabot PC app's build: the page in the app's window fetches it (page_host.cpp)
++#include "web/web.h"
++static void mkdd_avatar_wanted(const char* id) { page_host_hook("kartAvatar", id); }
++#define CLASSIC_AVATAR_DIR page_host_dir("avatars")
+ #endif
+ std::map<std::string,uint32_t> classic_avatars;
+ // Animated pictures: one host image per frame (each uploaded once), and their times.
+@@ -38,14 +44,14 @@ struct ClassicFrames { std::vector<uint32_t> images,ms; };
+ std::map<std::string,ClassicFrames> classic_avatar_frames;
+ std::map<std::string,unsigned> classic_avatar_wait;
+ uint32_t classic_avatar(CPU* c,const std::string& id) {
+-#ifdef __EMSCRIPTEN__
++#if defined(__EMSCRIPTEN__) || defined(GCN_PAGE_HOST)
+     if(id.empty() || id.size()>25 || id.find_first_not_of("0123456789")!=std::string::npos)return 0;
+     if(const auto anim=classic_avatar_frames.find(id);anim!=classic_avatar_frames.end())return anim->second.images[mkdd::avatar_frame_now(anim->second.ms)];
+     const auto known=classic_avatars.find(id);if(known!=classic_avatars.end())return known->second;
+     auto& wait=classic_avatar_wait[id];
+     if(wait==0)mkdd_avatar_wanted(id.c_str());
+     if(wait++%30)return 0;                              // look for it twice a second
+-    std::ifstream file("/avatars/"+id+".rgba",std::ios::binary);uint32_t header[3]{};file.read((char*)header,sizeof(header));
++    std::ifstream file(CLASSIC_AVATAR_DIR+id+".rgba",std::ios::binary);uint32_t header[3]{};file.read((char*)header,sizeof(header));
+     if(file && header[0]==0x31414752 && header[1]==64 && header[2]==64) {
+         std::vector<uint32_t> pixels(64*64);file.read((char*)pixels.data(),pixels.size()*4);
+         if(file) {
+diff --git a/src/online_menu.cpp b/src/online_menu.cpp
+index 77318c2..0e17853 100644
+--- a/src/online_menu.cpp
++++ b/src/online_menu.cpp
+@@ -40,6 +40,12 @@ EM_JS(void, mkdd_page_stage_js, (const char* stage), { if (Module.kartStage) Mod
+ EM_JS(void, mkdd_page_library_js, (), { if (Module.kartLibrary) Module.kartLibrary(); });
+ // The host picked a custom track: the page starts fetching its files now, before the race.
+ EM_JS(void, mkdd_page_track_js, (const char* id), { if (Module.kartTrack) Module.kartTrack(UTF8ToString(id)); });
++#elif defined(GCN_PAGE_HOST)
++// The PC app's build: the same hooks, to the page in the app's window (page_host.cpp).
++#include "web/web.h"
++static void mkdd_page_stage_js(const char* stage) { page_host_hook("kartStage", stage); }
++static void mkdd_page_library_js() { page_host_hook("kartLibrary", ""); }
++static void mkdd_page_track_js(const char* id) { page_host_hook("kartTrack", id); }
+ #endif
+ #ifdef __EMSCRIPTEN__
+ // What ended the game, in the page's log: the exception's text (the page adds the stack).
+@@ -54,7 +60,7 @@ static const bool crash_note=[] {
+ }();
+ #endif
+ void mkdd_page_stage(const char* stage) {
+-#ifdef __EMSCRIPTEN__
++#if defined(__EMSCRIPTEN__) || defined(GCN_PAGE_HOST)
+     static std::string last;
+     if(last==stage)return;
+     last=stage;mkdd_page_stage_js(stage);
+@@ -159,7 +165,7 @@ std::chrono::steady_clock::time_point library_deadline;
+ void go_to_library() {
+     if(library_gone)return;
+     library_gone=true;
+-#ifdef __EMSCRIPTEN__
++#if defined(__EMSCRIPTEN__) || defined(GCN_PAGE_HOST)
+     mkdd_page_library_js();
+ #endif
+ }
+@@ -647,7 +653,7 @@ void network_updates(CPU* c) {
+                     token=result.value.at("token").str();open(c,Page::Lobby);message.clear();
+                 }
+                 room_reply=std::move(result.value);
+-#ifdef __EMSCRIPTEN__
++#if defined(__EMSCRIPTEN__) || defined(GCN_PAGE_HOST)
+                 {   static std::string fetching;
+                     const Json& rules=room_reply.at("room").at("rules");
+                     if(rules.has("custom") && rules.at("custom").str()!=fetching){fetching=rules.at("custom").str();mkdd_page_track_js(fetching.c_str());}
+diff --git a/src/online_room.cpp b/src/online_room.cpp
+index 68a63c6..2cf8c96 100644
+--- a/src/online_room.cpp
++++ b/src/online_room.cpp
+@@ -17,7 +17,7 @@
+ #include <windows.h>
+ #include <winhttp.h>
+ #endif
+-#ifdef __EMSCRIPTEN__
++#if defined(__EMSCRIPTEN__) || defined(GCN_PAGE_HOST)
+ #include "web/web.h"
+ #endif
+ 
+@@ -94,7 +94,7 @@ std::string executable_build() {
+ }
+ 
+ Json room_request(const Json& request) {
+-#ifdef _WIN32
++#if defined(_WIN32) && !defined(GCN_PAGE_HOST)
+     struct Handle {
+         HINTERNET value;
+         explicit Handle(HINTERNET v):value(v){if(!value)throw std::runtime_error("service-unavailable");}
+@@ -137,7 +137,7 @@ Json room_request(const Json& request) {
+     if(status!=200)throw std::runtime_error(result.has("error")?result.at("error").str():"service-unavailable");
+     validate_reply(result,request.at("op").str());
+     return result;
+-#elif defined(__EMSCRIPTEN__)
++#elif defined(__EMSCRIPTEN__) || defined(GCN_PAGE_HOST)
+     // The page sends it to the bot's room service (kartrooms.js), which runs the same
+     // rooms as services/rooms.py. Suspends this stack until the reply arrives.
+     int status=0;
+@@ -151,7 +151,7 @@ Json room_request(const Json& request) {
+     throw std::runtime_error("Windows room client is unavailable on this platform");
+ #endif
+ }
+-#ifdef __EMSCRIPTEN__
++#if defined(__EMSCRIPTEN__) || defined(GCN_PAGE_HOST)
+ RoomFuture::RoomFuture(const Json& request):id_(web_service_start("room",request.dump())),op_(request.at("op").str()) {}
+ bool RoomFuture::ready() {
+     if(!id_)return false;
+@@ -315,7 +315,7 @@ std::map<std::string,std::string> launch_environment(const Json& response,const
+             {"MKDD_PREDICTION_ASYNC_RENDER","1"},{"MKDD_PREDICTION_ASYNC_RESTORE","1"},
+             {"GCN_RENDER_TARGET_POOL","1"},{"GCN_REPLAY_QUEUE","4"}});
+     }
+-#ifdef __EMSCRIPTEN__
++#if defined(__EMSCRIPTEN__) || defined(GCN_PAGE_HOST)
+     // browser rollback, when the room service says the race has it (online_sync.cpp)
+     if(connection.has("rollback") && connection.at("rollback").boolean())env["MKDD_WEB_ROLLBACK"]="1";
+ #endif
+@@ -324,7 +324,7 @@ std::map<std::string,std::string> launch_environment(const Json& response,const
+ }
+ 
+ void enter_race(const Json& response) {
+-#ifdef _WIN32
++#if defined(_WIN32) && !defined(GCN_PAGE_HOST)
+     const auto& connection=response.at("connection");
+     if(getenv("MKDD_EXPECT_PREDICTION") && (!connection.has("mesh") || !connection.at("mesh").boolean() || !connection.has("prediction") || !connection.at("prediction").boolean()))
+         throw std::runtime_error("rollback-not-enabled");
+@@ -347,7 +347,7 @@ void enter_race(const Json& response) {
+     std::vector<char*> argv;for(auto& value:arguments)argv.push_back(value.data());argv.push_back(nullptr);
+     input_log_end();plat_relaunch(argv.data());
+     throw std::runtime_error("native-launch-failed");
+-#elif defined(__EMSCRIPTEN__)
++#elif defined(__EMSCRIPTEN__) || defined(GCN_PAGE_HOST)
+     // The page starts the game again with this environment, as the native build launches
+     // itself again: the race begins from a fresh boot on every player's machine.
+     auto env=launch_environment(response,executable_build());
+@@ -486,7 +486,7 @@ void race_ui_tick(bool fast_status) {
+     }
+ }
+ void return_to_room() {
+-#ifdef _WIN32
++#if defined(_WIN32) && !defined(GCN_PAGE_HOST)
+     mkdd::online_end_inputs();
+     _putenv_s("MKDD_ROOM_RESUME","1");
+     const char* fields[]={"MKDD_NET_LISTEN","MKDD_NET_CONNECT","MKDD_NET_ADMISSIONS","MKDD_NET_ADMISSION","MKDD_NET_MESH","MKDD_NET_PREDICTION",
+@@ -502,7 +502,7 @@ void return_to_room() {
+     else arguments.insert(arguments.end(),{"--fullscreen","--scale=4"});
+     std::vector<char*> argv;for(auto& value:arguments)argv.push_back(value.data());argv.push_back(nullptr);
+     input_log_end();plat_relaunch(argv.data());
+-#elif defined(__EMSCRIPTEN__)
++#elif defined(__EMSCRIPTEN__) || defined(GCN_PAGE_HOST)
+     mkdd::online_end_inputs();
+     setenv("MKDD_ROOM_RESUME","1",1);
+     for(const char* key:{"MKDD_NET_LISTEN","MKDD_NET_CONNECT","MKDD_NET_ADMISSIONS","MKDD_NET_ADMISSION","MKDD_NET_MESH","MKDD_NET_PREDICTION",
+diff --git a/src/online_room.h b/src/online_room.h
+index cafe864..8c213ae 100644
+--- a/src/online_room.h
++++ b/src/online_room.h
+@@ -14,7 +14,7 @@ void recover_room_disconnect();
+ // Something ended the event early (the games drifted apart, someone quit the cup): the
+ // host ends it and everyone goes back to the room together. Returns only if that failed.
+ void abandon_event(const char* why);
+-#ifdef __EMSCRIPTEN__
++#if defined(__EMSCRIPTEN__) || defined(GCN_PAGE_HOST)
+ // The browser has no threads for std::async: a room request the page sends while the game
+ // keeps running. get() returns the reply or throws its error, like the future it replaces.
+ class RoomFuture {
+diff --git a/src/online_sync.cpp b/src/online_sync.cpp
+index ad67a75..db8a97d 100644
+--- a/src/online_sync.cpp
++++ b/src/online_sync.cpp
+@@ -21,7 +21,7 @@
+ extern "C" bool mkdd_online_pause_capture(uint64_t);
+ extern "C" bool mkdd_online_pause_open();
+ #include "race_names.h"
+-#ifdef __EMSCRIPTEN__
++#if defined(__EMSCRIPTEN__) || defined(GCN_PAGE_HOST)
+ #include "web/web.h"
+ #endif
+ #include <deque>
+@@ -50,7 +50,7 @@ uint8_t logical_pads[16][2];
+ std::unique_ptr<net::PeerLink> link;
+ net::Inputs network_pads{};
+ bool network_override;
+-#ifdef __EMSCRIPTEN__
++#if defined(__EMSCRIPTEN__) || defined(GCN_PAGE_HOST)
+ // The browser page asks for rollback with MKDD_WEB_ROLLBACK=1 when the room service says the
+ // race has it (a build from before it ignores the name and races in lockstep, as before).
+ const bool web_rollback=getenv("MKDD_WEB_ROLLBACK")!=nullptr;
+@@ -65,7 +65,7 @@ constexpr unsigned prediction_window=8;
+ constexpr unsigned prediction_inflight=24;
+ // The browser build waits up to prediction_checksum_lag-prediction_inflight frames for a
+ // go-back it cannot do yet (native_prediction.inc), so its checksums are further behind.
+-#ifdef __EMSCRIPTEN__
++#if defined(__EMSCRIPTEN__) || defined(GCN_PAGE_HOST)
+ constexpr unsigned prediction_checksum_lag=64;
+ #else
+ constexpr unsigned prediction_checksum_lag=32;
+@@ -205,7 +205,7 @@ void configure_boot() {
+     rtc_set_base((time_t)fresh_epoch);
+     rtc_set_local_time(false);
+     clock_set_catchup(false);
+-#ifdef __EMSCRIPTEN__
++#if defined(__EMSCRIPTEN__) || defined(GCN_PAGE_HOST)
+     // rollback keeps checkpoints of the pages each frame wrote (memory_checkpoint.cpp)
+     if(prediction_enabled)setenv("GCN_WRITE_WATCH","1",1);
+ #endif
+diff --git a/src/race_names.cpp b/src/race_names.cpp
+index 45f0493..d7a4eeb 100644
+--- a/src/race_names.cpp
++++ b/src/race_names.cpp
+@@ -11,14 +11,23 @@
+ // and the picture's aspect. The settings layer's ImGui overlay then projects each head to
+ // the window and draws a round picture with the name under it, for karts close enough.
+ #include "race_names.h"
+-#ifdef __EMSCRIPTEN__
++#if defined(__EMSCRIPTEN__) || defined(GCN_PAGE_HOST)
+ #include "race.h"
+ #include "runtime.h"
+ #include "desktop_settings.h"
+ #include "gx/texture.h"
+ #include "imgui.h"
++#ifdef __EMSCRIPTEN__
+ #include <GLES3/gl3.h>
+ #include <emscripten.h>
++#define KART_AVATAR_DIR std::string("/avatars/")
++#else
++// the armeniabot PC app's build: the page writes the pictures beside the game (page_host.cpp)
++#include "gx/gl.h"
++#include "web/web.h"
++#define emscripten_get_now web_now_ms
++#define KART_AVATAR_DIR page_host_dir("avatars")
++#endif
+ #include <algorithm>
+ #include <cmath>
+ #include <cstdio>
+@@ -35,7 +44,11 @@
+ extern "C" bool mkdd_online_pause_open();
+ 
+ namespace {
++#ifdef __EMSCRIPTEN__
+ EM_JS(void, race_avatar_wanted, (const char* id), { if (Module.kartAvatar) Module.kartAvatar(UTF8ToString(id)); });
++#else
++void race_avatar_wanted(const char* id) { page_host_hook("kartAvatar", id); }
++#endif
+ 
+ struct Rider { std::string name, id; };
+ // Who rides in each of the 8 karts, from the launch environment (as online_tags.cpp reads
+@@ -118,7 +131,7 @@ void faces_tick() {
+         if (f.done) continue;
+         if (f.tries == 0) race_avatar_wanted(f.id.c_str());
+         if (f.tries++ % 30 || f.tries > 30 * 120) continue;   // look twice a second, for two minutes
+-        std::ifstream file("/avatars/" + f.id + ".rgba", std::ios::binary);
++        std::ifstream file(KART_AVATAR_DIR + f.id + ".rgba", std::ios::binary);
+         uint32_t header[3]{};
+         file.read((char*)header, sizeof(header));
+         if (!file || header[0] != 0x31414752 || header[1] != 64 || header[2] != 64) continue;
+@@ -166,7 +179,7 @@ GLuint picture(const std::string& id) {
+     if (p.tex) return p.tex;
+     if (p.tries == 0) race_avatar_wanted(id.c_str());
+     if (p.tries++ % 30 || p.tries > 30 * 60) return 0;   // look twice a second, for a minute
+-    std::ifstream file("/avatars/" + id + ".rgba", std::ios::binary);
++    std::ifstream file(KART_AVATAR_DIR + id + ".rgba", std::ios::binary);
+     uint32_t header[3]{};
+     file.read((char*)header, sizeof(header));
+     if (!file || header[0] != 0x31414752 || header[1] != 64 || header[2] != 64) return 0;
+@@ -277,7 +290,7 @@ const bool installed = [] {
+ 
+ namespace mkdd {
+ bool avatar_frames(const std::string& id, std::vector<std::vector<uint32_t>>& frames, std::vector<uint32_t>& ms) {
+-    std::ifstream file("/avatars/" + id + ".anim", std::ios::binary);
++    std::ifstream file(KART_AVATAR_DIR + id + ".anim", std::ios::binary);
+     uint32_t head[4]{};
+     file.read((char*)head, sizeof(head));
+     if (!file || head[0] != 0x32414752 || head[1] != 64 || head[2] != 64 || head[3] < 2 || head[3] > 64) return false;
