@@ -1,0 +1,59 @@
+# The Sims 2's PC engines for the app (native/sims2-src/build.sh): the free compiler the app runs on the player's PC
+# (llvm-mingw for Windows, trimmed) and the port's runtime + recompiler. Built on Linux, kept in GitHub's cache by the
+# hash of native/sims2-src, so they are only made again when the port's source changes; then checked on Windows
+# (scripts/sims2-smoke.js: the shipped compiler compiles and links a stand-in, the program starts and answers).
+# Nothing of the game is in them: the game's code is made on each player's PC from their own disc (src/native/sims2.js).
+# The result is this run's artifact "sims2-native" (folders sims2/ and mingw/); build.yml runs this workflow too
+# (workflow_call) and turns them into the engines the app downloads (scripts/engines.js).
+name: The Sims 2 PC engines
+on:
+  # (branches: main builds it through build.yml)
+  push:
+    branches-ignore: [main]
+    paths: ['native/sims2-src/**', '.github/workflows/sims2-native.yml', 'scripts/sims2-smoke.js']
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Built before?
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: out
+          key: sims2-native-${{ hashFiles('native/sims2-src/**') }}
+      - name: Tools
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build cmake
+      - name: Build (llvm-mingw, the runtime, SDL3, the recompiler)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          bash native/sims2-src/build.sh out "$RUNNER_TEMP/sims2-work" > build.log 2>&1 || {
+            grep -n -E "error|FAILED" build.log | head -60 | sed 's/^/::error::/'; tail -40 build.log | sed 's/^/::error::/'; exit 1; }
+          tail -5 build.log
+          du -sh out/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sims2-native
+          path: out/
+          # (only this run's jobs need it; the engines themselves are kept in the cache)
+          retention-days: 1
+  smoke:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sims2-native
+          path: eng
+      - name: Compile, link and start it with the shipped compiler (no game)
+        run: node scripts/sims2-smoke.js eng smoke-work
