@@ -72,13 +72,14 @@ function frameLines(lines) {
   for (const l of lines) { const m = /\[rbtest\] (?:frame|parts) (\d+) (.*)$/.exec(l); if (m) by.set(m[1] + (l.includes(' parts ') ? 'p' : 'h'), m[2]); }
   return by;
 }
-async function soloPc(exe, frames, tag) {
+async function soloPc(exe, frames, tag, extra = {}) {
   const key = crypto.randomBytes(16).toString('hex');
   const srv = net.createServer(c => { c.on('data', () => {}); c.on('error', () => {}); });   // the line: only the key matters
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   const run = fs.mkdtempSync(path.join(work, 'solo-'));
-  const env = { ...process.env, ...DIAG_ENV, RB_FRAMES: String(frames), MKDD_BRIDGE: `${srv.address().port}:${key}`, MKDD_PAGE_FILES: run,
+  const env = { ...process.env, ...DIAG_ENV, ...extra, RB_FRAMES: String(frames), MKDD_BRIDGE: `${srv.address().port}:${key}`, MKDD_PAGE_FILES: run,
     GCN_GAME_IMAGE: standinDisc(path.join(run, 'disc.iso')), GCN_OWNED_STACKS: '1', SDL_AUDIODRIVER: 'dummy' };
+  for (const k of Object.keys(env)) if (env[k] === null) delete env[k];
   const lines = [];
   await new Promise(resolve => {
     const g = spawn(exe, ['--no-input-log'], { env, cwd: run });
@@ -129,6 +130,15 @@ async function diag(exe, browser) {
   for (const l of pc1.filter(l => /FATAL|rror/.test(l)).slice(0, 5)) log('[diag] pc1 ' + l);
   firstDiff('pc1', pc1, 'pc2', pc2);
   firstDiff('pc1', pc1, 'web', web);
+  // the PC's own rollback, no network (RB_MODE=rb: made-up late input, then going back): it must end as ref does
+  const ref = await soloPc(exe, frames, 'pc ref', { RB_MODE: 'ref' });
+  const rbw = await soloPc(exe, frames, 'pc rb, dirty pages', { RB_MODE: 'rb' });
+  const rbv = await soloPc(exe, frames, 'pc rb, dirty pages checked against full copies', { RB_MODE: 'rb', MKDD_MEMORY_VERIFY: '1' });
+  const rbf = await soloPc(exe, frames, 'pc rb, full copies', { RB_MODE: 'rb', GCN_WRITE_WATCH: null });
+  for (const [n, l] of [['rb dirty', rbw], ['rb verify', rbv], ['rb full', rbf]]) {
+    for (const x of l.filter(x => /FATAL|went back|cannot go back|differs/.test(x)).slice(0, 4)) log(`[diag] ${n}: ${x}`);
+    firstDiff('ref', ref, n, l);
+  }
 }
 
 // one race: the PC stand-in in slot `pcSlot`, the browser one in the other
