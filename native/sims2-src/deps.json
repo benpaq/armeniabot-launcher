@@ -1,0 +1,12 @@
+{
+ "about": "What native/sims2-src/build.sh builds with: llvm-mingw (github.com/mstorsjo/llvm-mingw, checked by sha256) and the libraries at these tags",
+ "llvmMingw": "20261202",
+ "llvmMingwSha": {
+  "linux": "a6e2251b0e80035795726afe6b8f5be7c095826ff28434188ce18c4b82f0802b",
+  "windows": "89853ceeae5863c9e69b13576d0da910b586aff5b250a3a4c2951cd71b497158"
+ },
+ "zydis": "v4.1.1",
+ "tomlplusplus": "v3.4.0",
+ "imgui": "v1.91.9b",
+ "sdl3": "release-3.4.16"
+}

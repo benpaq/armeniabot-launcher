@@ -28,6 +28,7 @@ const { createBelthasar } = require('./belthasar');
 const { createMk64 } = require('./mk64');
 const { createNook } = require('./nook');
 const { createKart } = require('./kart');
+const { createSims2 } = require('./sims2');
 const { createEngines, forGame, unzip } = require('./engines');
 // the engine versions this app build downloads (scripts/engines.js writes it at build time; none when run from source)
 const ENGINE_MANIFEST = (() => { try { return require('../engines.json'); } catch { return {}; } })();
@@ -103,7 +104,7 @@ function encodeFrame(nativeImage, rgba, width, height) {
   return 'data:image/jpeg;base64,' + img.toJPEG(80).toString('base64');
 }
 
-const PORTS = ['crystal', 'creator', 'boundless', 'drop', 'waddle', 'belthasar', 'rogue', 'fusion', 'quest64', 'mk64', 'kart'];
+const PORTS = ['crystal', 'creator', 'boundless', 'drop', 'waddle', 'belthasar', 'rogue', 'fusion', 'quest64', 'mk64', 'kart', 'sims2'];
 // ports on Ruffle (Flash), not LÖVE
 const ON_RUFFLE = new Set(['waddle', 'belthasar']);
 // Kingdom Hearts 358/2 Days (app build 34, kh.js): its own Windows program (khdays-native.exe, built by
@@ -130,6 +131,7 @@ const WINDOW_PORTS = new Set(['rogue']);
 // what the library says about how such a port runs (state(id).nativeNote; the library's PORT line)
 const NOTES = {
   kart: 'PORT: built on this PC from your own disc the first time you open it (10 to 40 minutes, once; the app downloads the compiler), then a Windows program of its own. It races in the same rooms as the browser version. After an app update with Mario Kart changes, it builds again by itself, and only what changed.',
+  sims2: 'PORT: your own copy, made on this PC from your disc the first time you play (a few minutes) and again by itself when an update changes the game\'s code. It runs on Direct3D 12. Playing together, visits and CURSED mode\'s picture effects are in the browser version.',
   rogue: 'PORT: installed on this PC and opening in a window of its own. PokéRogue is a web game at heart, so it runs on the app\'s built-in engine, but its pictures and sounds are kept on this PC, so it starts fast.'
 };
 // Infinite Fusion's engine: the game's own Game.exe (Windows); elsewhere only for tests (ARMENIABOT_FUSION_RUNNER=wine)
@@ -141,6 +143,10 @@ function fusionRuntime(gameDir) {
   }
   return { exe: path.join(gameDir, 'Game.exe'), args: [] };
 }
+// The Sims 2 (2026-12-14, sims2.js): made on the player's PC from their disc with the 'mingw' compiler and the 'sims2'
+// runtime engines, then its own Windows program (Direct3D 12). Elsewhere only for tests: ARMENIABOT_SIMS2_CXX (a
+// compiler for Windows programs that runs here) + ARMENIABOT_SIMS2_RECOMP (the recompiler built for here)
+const SIMS2_HERE = () => process.platform === 'win32' || !!(process.env.ARMENIABOT_SIMS2_CXX && process.env.ARMENIABOT_SIMS2_RECOMP);
 // ports that don't run on LÖVE at all (Quest 64: an N64 emulator core of its own, native/quest64)
 const NOT_LOVE = new Set(['quest64']);
 // Quest 64's emulator files (q64host + the core): resources\native\quest64\bin, or ARMENIABOT_Q64_BIN (tests)
@@ -172,7 +178,7 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
   });
   // an engine counts when it's on this PC or this build can download it (launch() gets it first)
   const engineOk = (name, file) => (eng.ready(name) ? fs.existsSync(file) : eng.possible(name));
-  const has = id => id === 'kh' ? (eng.ready('kh') ? kh.available() : eng.possible('kh')) : id === 'nook' ? engineOk('nook', nookExe(app, eng)) : PORTS.includes(id) && (WINDOW_PORTS.has(id) ? true : NOT_LOVE.has(id) ? (eng.ready('q64') ? games[id].has() : eng.possible('q64')) : OWN_ENGINE[id] ? OWN_ENGINE[id]() : ON_RUFFLE.has(id) ? engineOk('ruffle', ruffleExe(app, eng)) : engineOk('love', loveExe(app, eng)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
+  const has = id => id === 'sims2' ? SIMS2_HERE() && forGame('sims2').every(n => eng.possible(n)) : id === 'kh' ? (eng.ready('kh') ? kh.available() : eng.possible('kh')) : id === 'nook' ? engineOk('nook', nookExe(app, eng)) : PORTS.includes(id) && (WINDOW_PORTS.has(id) ? true : NOT_LOVE.has(id) ? (eng.ready('q64') ? games[id].has() : eng.possible('q64')) : OWN_ENGINE[id] ? OWN_ENGINE[id]() : ON_RUFFLE.has(id) ? engineOk('ruffle', ruffleExe(app, eng)) : engineOk('love', loveExe(app, eng)) && (NO_LAYER.has(id) || (fs.existsSync(path.join(nativeRoot(app), id, 'conf.lua'))
     && fs.existsSync(path.join(nativeRoot(app), 'common', 'native', 'init.lua')))));
   const shims = id => [path.join(nativeRoot(app), 'common'), path.join(nativeRoot(app), id)];
   const dataRoot = path.join(app.getPath('userData'), 'native');
@@ -336,6 +342,27 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     }),
     // Animal Crossing (2026-12-09): Nookery built for Windows, and the bot's own Animal Crossing page (towns, saves,
     // the train, HD pictures) in a window of the app's beside it (nook.js, nook-preload.js)
+    // The Sims 2 (2026-12-14): the player's own copy, compiled on this PC from their disc the first time and again
+    // when an app update changes the runtime or the recompiler; its own window for all that (sims2.js, sims2.html)
+    sims2: createSims2({
+      server, fetch: (url, o) => net.fetch(url, o),
+      dataDir: path.join(dataRoot, 'sims2'),
+      engineDir: name => eng.dirOf(name),
+      roms: { folder: roms.folder },
+      tools: process.env.ARMENIABOT_SIMS2_CXX ? () => ({ cxx: process.env.ARMENIABOT_SIMS2_CXX, recomp: process.env.ARMENIABOT_SIMS2_RECOMP }) : undefined,
+      runtime: process.env.ARMENIABOT_SIMS2_RUNNER ? exe => ({ exe: process.env.ARMENIABOT_SIMS2_RUNNER, args: [exe] }) : undefined,
+      pickDisc: async () => {
+        const r = await dialog.showOpenDialog(getWindow() || undefined, {
+          title: 'Pick your The Sims 2 (original Xbox, USA) disc image', defaultPath: roms.folder, properties: ['openFile'],
+          filters: [{ name: 'Xbox disc image (.iso, .xiso)', extensions: ['iso', 'xiso', 'img'] }, { name: 'All files', extensions: ['*'] }]
+        });
+        return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+      },
+      openFolder: dir => shell.openPath(dir),
+      openWindow: hooks => sims2Window(hooks),
+      token: () => libraryToken(),
+      emit, log
+    }),
     nook: createNook({
       server, fetch: (url, o) => net.fetch(url, o),
       dataDir: path.join(dataRoot, 'nook'),
@@ -354,6 +381,36 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     })
   };
 
+  // the library's sign-in (what it hands a game page in its frame)
+  async function libraryToken() {
+    const w = getWindow();
+    if (!w || w.isDestroyed()) return '';
+    try { const t = await w.webContents.executeJavaScript('(window.__armeniaLibrary && window.__armeniaLibrary.token && window.__armeniaLibrary.token()) || ""'); return typeof t === 'string' ? t : ''; } catch { return ''; }
+  }
+  // The Sims 2's window (sims2.html): the app's own small card, as the update window; the game is a window of its own
+  function sims2Window({ closed, ask }) {
+    const w = new BrowserWindow({
+      width: 500, height: 290, frame: false, transparent: true, resizable: false, maximizable: false, fullscreenable: false,
+      show: false, title: 'The Sims 2', icon: path.join(__dirname, '..', 'icon.png'), backgroundColor: '#00000000', hasShadow: true,
+      webPreferences: { preload: path.join(__dirname, 'sims2-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, disableDialogs: true }
+    });
+    w.setMenu(null);
+    const wc = w.webContents;
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    wc.on('will-navigate', e => e.preventDefault());
+    let last = null;
+    const onAsk = (e, what) => { if (!w.isDestroyed() && e.sender === wc) ask(String(what)); };
+    if (ipcMain) ipcMain.on('sims2:ask', onAsk);
+    w.on('closed', () => { if (ipcMain) ipcMain.removeListener('sims2:ask', onAsk); closed(); });
+    w.loadFile(path.join(__dirname, 'sims2.html')).then(() => { if (w.isDestroyed()) return; if (last) wc.send('sims2:view', last); w.show(); }).catch(() => {});
+    return {
+      send: view => { last = view; if (!w.isDestroyed() && !wc.isLoading()) wc.send('sims2:view', view); },
+      show: () => { if (w.isDestroyed()) return; if (w.isMinimized()) w.restore(); w.show(); w.focus(); },
+      hide: () => { if (!w.isDestroyed()) w.hide(); },
+      close: () => { if (!w.isDestroyed()) w.destroy(); },
+      owns: sender => !w.isDestroyed() && sender === wc
+    };
+  }
   // the Boundless page's window: the bot's page only, no other site, a normal window the player can move
   function boundlessPage(url, o) {
     return pageWindow(url, o, { title: 'Pokémon Boundless', icon: path.join(nativeRoot(app), 'boundless', 'native', 'icon.png'), preload: 'boundless-preload.js', bg: '#0b1018' });

@@ -25,7 +25,12 @@ const ENGINES = {
   // (Mario Kart: Double Dash!!: not a program but the game's source, which kart.js builds on the PC from the player's own
   // disc; a new version here makes the next start build again)
   kart: { src: 'kart', title: 'Mario Kart: Double Dash!!\'s source', include: /^(?!\.git\/)/, needs: ['CMakeLists.txt', 'armeniabot-port.json'], games: ['kart'] },
-  kh: { src: 'kh/bin', title: 'KH 358/2 Days\'s program', include: /^[^/]+\.(exe|dll)$|^LICENSE[^/]*$|^THIRD_PARTY_NOTICES\.md$|^default_settings\.ini$/, needs: ['khdays-native.exe'], games: ['kh'] }
+  kh: { src: 'kh/bin', title: 'KH 358/2 Days\'s program', include: /^[^/]+\.(exe|dll)$|^LICENSE[^/]*$|^THIRD_PARTY_NOTICES\.md$|^default_settings\.ini$/, needs: ['khdays-native.exe'], games: ['kh'] },
+  // The Sims 2 (2026-12-14, sims2.js): the game is compiled on the player's PC from their disc, so it needs a C++
+  // compiler (llvm-mingw for Windows, trimmed: native/sims2-src/build.sh) and the runtime + recompiler (built by
+  // .github/workflows/sims2-native.yml from native/sims2-src). Neither holds anything of the game.
+  mingw: { src: 'mingw', title: 'The compiler for The Sims 2', include: /./, needs: ['mingw.json', 'bin/clang.exe', 'bin/ld.lld.exe'], games: ['sims2'] },
+  sims2: { src: 'sims2', title: 'The Sims 2\'s PC runtime', include: /./, needs: ['sims2-native.json', 'lib/libsims2rt.a', 'recomp/xbe_recomp.exe'], games: ['sims2'] }
 };
 const VERSION = /^[a-f0-9]{12}$/;
 const URL_OK = /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/;
