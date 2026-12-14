@@ -27,8 +27,9 @@ const { createWaddle } = require('./waddle');
 const { createBelthasar } = require('./belthasar');
 const { createMk64 } = require('./mk64');
 const { createNook } = require('./nook');
+const { createKart } = require('./kart');
 const { createSims2 } = require('./sims2');
-const { createEngines, forGame } = require('./engines');
+const { createEngines, forGame, unzip } = require('./engines');
 // the engine versions this app build downloads (scripts/engines.js writes it at build time; none when run from source)
 const ENGINE_MANIFEST = (() => { try { return require('../engines.json'); } catch { return {}; } })();
 
@@ -103,7 +104,7 @@ function encodeFrame(nativeImage, rgba, width, height) {
   return 'data:image/jpeg;base64,' + img.toJPEG(80).toString('base64');
 }
 
-const PORTS = ['crystal', 'creator', 'boundless', 'drop', 'waddle', 'belthasar', 'rogue', 'fusion', 'quest64', 'mk64', 'sims2'];
+const PORTS = ['crystal', 'creator', 'boundless', 'drop', 'waddle', 'belthasar', 'rogue', 'fusion', 'quest64', 'mk64', 'kart', 'sims2'];
 // ports on Ruffle (Flash), not LÖVE
 const ON_RUFFLE = new Set(['waddle', 'belthasar']);
 // Kingdom Hearts 358/2 Days (app build 34, kh.js): its own Windows program (khdays-native.exe, built by
@@ -120,12 +121,16 @@ const OWN_ENGINE = {
   belthasar: () => process.platform === 'win32' || !!process.env.ARMENIABOT_CT_ENGINE,
   fusion: () => process.platform === 'win32' || !!process.env.ARMENIABOT_FUSION_RUNNER,
   // (Mario Kart 64: SpaghettiKart for Windows from the bot; ARMENIABOT_MK64_ENGINE elsewhere, for tests)
-  mk64: () => process.platform === 'win32' || !!process.env.ARMENIABOT_MK64_ENGINE
+  mk64: () => process.platform === 'win32' || !!process.env.ARMENIABOT_MK64_ENGINE,
+  // (Mario Kart: Double Dash!!: built on this PC from the player's own disc, kart.js; ARMENIABOT_KART_TOOLS elsewhere,
+  // for tests: a folder with the tools for this OS)
+  kart: () => process.platform === 'win32' || !!process.env.ARMENIABOT_KART_TOOLS
 };
 // ports that are web games at heart (no LÖVE): the game installed on this PC in a window of its own (rogue.js)
 const WINDOW_PORTS = new Set(['rogue']);
 // what the library says about how such a port runs (state(id).nativeNote; the library's PORT line)
 const NOTES = {
+  kart: 'PORT: built on this PC from your own disc the first time you open it (10 to 40 minutes, once; the app downloads the compiler), then a Windows program of its own. It races in the same rooms as the browser version. After an app update with Mario Kart changes, it builds again by itself, and only what changed.',
   sims2: 'PORT: your own copy, made on this PC from your disc the first time you play (a few minutes) and again by itself when an update changes the game\'s code. It runs on Direct3D 12. Playing together, visits and CURSED mode\'s picture effects are in the browser version.',
   rogue: 'PORT: installed on this PC and opening in a window of its own. PokéRogue is a web game at heart, so it runs on the app\'s built-in engine, but its pictures and sounds are kept on this PC, so it starts fast.'
 };
@@ -151,6 +156,18 @@ const ROM_FILTER = {
   creator: { title: 'Pick your Pokémon Emerald ROM', filters: [{ name: 'Pokémon Emerald (.gba, or a .zip with it)', extensions: ['gba', 'zip'] }] },
   boundless: { title: 'Pick a ROM', filters: [{ name: 'Game Boy Advance ROM (.gba, or a .zip with it)', extensions: ['gba', 'zip'] }] }
 };
+
+// Mario Kart: Double Dash!!'s build away from Windows (tests only): ARMENIABOT_KART_TOOLS=<dir> with python3, cmake,
+// ninja and a clang (its bin/), ARMENIABOT_KART_WORK for the build folder
+function kartTestTools() {
+  const dir = process.env.ARMENIABOT_KART_TOOLS;
+  if (!dir || process.platform === 'win32') return {};
+  return {
+    tools: () => ({ python: process.env.ARMENIABOT_KART_PYTHON || '/usr/bin/python3', llvm: path.join(dir, 'bin'), cmake: process.env.ARMENIABOT_KART_CMAKE || '/usr/bin/cmake', ninja: process.env.ARMENIABOT_KART_NINJA || '/usr/bin/ninja' }),
+    fakeGen: process.env.ARMENIABOT_KART_FAKE_GEN || undefined,
+    cc: 'clang', cxx: 'clang++', toolchainArgs: String(process.env.ARMENIABOT_KART_CMAKE_ARGS || '').split(' ').filter(Boolean)
+  };
+}
 
 function createNative({ app, net, nativeImage, dialog, shell, roms, server, userAgent, getWindow, send, sendKh = () => {}, BrowserWindow, ipcMain, session, log = console, onEngines = () => {}, engineManifest = ENGINE_MANIFEST }) {
   // the engines (engines.js): on this PC, or downloaded the first time a game needs one
@@ -298,6 +315,29 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       bundled: () => eng.dirOf('mk64'),
       roms: { folder: roms.folder },
       openPage: (url, o) => pageWindow(url, o, { title: 'Mario Kart 64', icon: path.join(__dirname, 'mk64-icon.png'), preload: 'mk64-preload.js', bg: '#16308a', width: 1100, height: 760 }),
+      emit, log
+    }),
+    // Mario Kart: Double Dash!! (2026-12-14): built on this PC from the player's own disc (Project Tandem's source, the
+    // "kart" engine), and the bot's own Mario Kart page (the lobby, the room, the race relay, custom tracks, the saves)
+    // in a window of the app's that starts it and carries its online half (kart.js, kart-preload.js)
+    kart: createKart({
+      server, fetch: (url, o) => net.fetch(url, o),
+      dataDir: path.join(dataRoot, 'kart'),
+      sourceDir: () => eng.dirOf('kart'),
+      // (a downloaded engine's version is its folder's; run from the repo, kart.js hashes the folder)
+      sourceVersion: () => (app.isPackaged && eng.ready('kart') && eng.manifest().kart && eng.where('kart').endsWith(eng.manifest().kart.version) ? eng.manifest().kart.version : ''),
+      unzip: (zip, dest) => unzip(zip, dest),
+      roms: { folder: roms.folder },
+      ...kartTestTools(),
+      pickDisc: async () => {
+        const r = await dialog.showOpenDialog(getWindow() || undefined, {
+          title: 'Pick your Mario Kart: Double Dash!! (USA) disc image', defaultPath: roms.folder, properties: ['openFile'],
+          filters: [{ name: 'GameCube disc image (.iso, .gcm, .ciso)', extensions: ['iso', 'gcm', 'ciso'] }, { name: 'All files', extensions: ['*'] }]
+        });
+        return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+      },
+      openPath: file => shell.openPath(file),
+      openPage: (url, o) => pageWindow(url, o, { title: 'Mario Kart: Double Dash!!', icon: path.join(__dirname, 'kart-icon.png'), preload: 'kart-preload.js', bg: '#101a3a', width: 1100, height: 760 }),
       emit, log
     }),
     // Animal Crossing (2026-12-09): Nookery built for Windows, and the bot's own Animal Crossing page (towns, saves,
@@ -499,6 +539,17 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       if (!w || w.isDestroyed()) return null;
       try { const t = await w.webContents.executeJavaScript('(window.__armeniaLibrary && window.__armeniaLibrary.token && window.__armeniaLibrary.token()) || ""'); return typeof t === 'string' ? t : null; } catch { return null; }
     });
+    // (only Mario Kart: Double Dash!!'s page window is heard on these)
+    const fromKart = e => games.kart.owns(e.sender);
+    const KART_SYNC = new Set(['info', 'status', 'fs', 'build', 'cancel']);
+    const KART_ASK = new Set(['pickDisc', 'start']);
+    const KART_TELL = new Set(['toGame', 'stop', 'show', 'openLog', 'page-gone', 'close']);
+    ipcMain.on('kart:ask-sync', (e, ch, ...a) => { e.returnValue = fromKart(e) && KART_SYNC.has(ch) ? games.kart.ipc(ch, ...a) : (ch === 'fs' ? { error: 'EACCES' } : null); });
+    ipcMain.handle('kart:ask', async (e, ch, ...a) => {
+      if (!fromKart(e) || !KART_ASK.has(ch)) return null;
+      try { return await games.kart.ipc(ch, ...a); } catch (err) { log.error('[kart]', ch, err && err.stack || err); return { error: err.message || String(err) }; }
+    });
+    ipcMain.on('kart:tell', (e, ch, ...a) => { if (fromKart(e) && KART_TELL.has(ch)) games.kart.ipc(ch, ...a); });
     // (and only PokéRogue's own window on these)
     ipcMain.on('rogue:token', e => { e.returnValue = games.rogue.owns(e.sender) ? games.rogue.ipc('token') : ''; });
     for (const ch of ['ach', 'library', 'fullscreen']) {

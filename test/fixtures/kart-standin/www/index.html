@@ -1,0 +1,59 @@
+<!doctype html><html><head><meta charset="utf-8"><title>rbtest</title>
+<style>body{margin:0;background:#111;color:#ddd;font:12px monospace}canvas{width:640px;height:480px;display:block;background:#000}#top{padding:14px;font:15px/1.5 system-ui,sans-serif;background:#1b2330;border-bottom:3px solid #3a6ea5}#top b{color:#fff}#top .ok{color:#6fdc8c;font-size:20px}#log{white-space:pre-wrap;padding:6px;max-height:400px;overflow:auto}</style></head>
+<body><div id="top"></div><canvas id="canvas" style="display:none"></canvas><div id="log"></div>
+<script src="mkdd.js"></script>
+<script>
+const q = new URLSearchParams(location.search);
+// made-up network lag (each way: lag/2 + up to jitter ms), keeping message order
+const lag = +q.get('lag') || 0, jitter = +q.get('jitter') || 0;
+if (lag || jitter) {
+  const Real = WebSocket;
+  window.WebSocket = function (url, p) {
+    const ws = new Real(url, p), me = this;
+    // one queue each way, delivered strictly in order
+    const lane = () => { const q = []; let timer = 0, last = 0;
+      const pump = () => { timer = 0; const now = performance.now(); while (q.length && q[0].t <= now) q.shift().fn(); if (q.length) timer = setTimeout(pump, Math.max(0, q[0].t - now)); };
+      return (fn) => { last = Math.max(last, performance.now() + lag / 2 + Math.random() * jitter); q.push({ t: last, fn }); if (!timer) timer = setTimeout(pump, Math.max(0, q[0].t - performance.now())); }; };
+    const out = lane(), inn = lane();
+    Object.defineProperty(me, 'readyState', { get: () => ws.readyState });
+    Object.defineProperty(me, 'binaryType', { get: () => ws.binaryType, set: (v) => { ws.binaryType = v; } });
+    me.send = (d) => out(() => { if (ws.readyState === 1) ws.send(d); });
+    me.close = () => ws.close();
+    ws.onopen = (e) => me.onopen && me.onopen(e);
+    ws.onclose = (e) => me.onclose && me.onclose(e);
+    ws.onerror = (e) => me.onerror && me.onerror(e);
+    ws.onmessage = (e) => { const d = e.data; inn(() => me.onmessage && me.onmessage({ data: d })); };
+  };
+}
+const logEl = document.getElementById('log');
+window.lines = [];
+const topEl = document.getElementById('top');
+const info = { who: '', frame: 0 };
+function show(extra) { topEl.innerHTML = `<b>Mario Kart rollback test (stand-in game)</b> ${info.who}<br>${extra || ''}`; }
+function line(t) {
+  lines.push(t); logEl.textContent += t + '\n';
+  let m;
+  if ((m = /net: slot (\d) of (\d), delay (\d+)/.exec(t))) { info.who = `· player ${+m[1] + 1} of ${m[2]} · input delay ${m[3]} frames · lag ${lag} ms + up to ${jitter} ms`; show('racing...'); }
+  if ((m = /DONE mode=(\S+) frames=(\d+) digest=(\S+) rollbacks=(\d+) replayed=(\d+)/.exec(t))) {
+    show(`<span class="ok">${m[2]} frames done</span><br>went back <b>${m[4]}</b> times, played <b>${m[5]}</b> frames again<br>final checksum <b>${m[3]}</b>`
+      + (/capture_ms=(\S+) restore_ms=(\S+)/.test(t) ? `<br>checkpoint ${RegExp.$1} ms · going back ${RegExp.$2} ms` : ''));
+  }
+}
+(async () => {
+  const disc = await (await fetch('disc.iso')).blob();
+  const env = { RB_MODE: q.get('mode') || 'ref', RB_FRAMES: q.get('frames') || '600' };
+  for (const kv of (q.get('env') || '').split(',').filter(Boolean)) { const [k, v] = kv.split('='); env[k] = v ?? '1'; }
+  const M = await createGcnGame({
+    canvas: document.getElementById('canvas'),
+    print: line, printErr: line,
+    onAbort: (w) => line('ABORT ' + w), gcnFatal: (e) => line('FATAL ' + ((e && e.message) || e)),
+    onExit: (c) => line('EXIT ' + c),
+    preRun: [(m) => { for (const [k, v] of Object.entries(env)) m.ENV[k] = String(v); }],
+  });
+  M.FS.mkdir('/data'); M.FS.chdir('/data');
+  M.gcnDisc = disc;
+  window.M = M;
+  line('[page] start ' + JSON.stringify(env));
+  try { await M.callMain(['--no-input-log']); } catch (e) { line('THROW ' + e); }
+})();
+</script></body></html>

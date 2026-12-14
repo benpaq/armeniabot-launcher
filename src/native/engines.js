@@ -22,6 +22,9 @@ const ENGINES = {
   q64: { src: 'quest64', title: 'Quest 64\'s emulator', include: /^bin\/[^/]+\.dll$|^angle\/[^/]+\.dll$|^angle\/LICENSE$/i, needs: ['bin/q64host.dll', 'angle/libEGL.dll'], games: ['quest64'] },
   nook: { src: 'nook', title: 'Animal Crossing\'s program', include: /./, needs: ['nook-native.json'], games: ['nook'] },
   mk64: { src: 'mk64', title: 'Mario Kart 64\'s program', include: /./, needs: ['manifest.json'], games: ['mk64'] },
+  // (Mario Kart: Double Dash!!: not a program but the game's source, which kart.js builds on the PC from the player's own
+  // disc; a new version here makes the next start build again)
+  kart: { src: 'kart', title: 'Mario Kart: Double Dash!!\'s source', include: /^(?!\.git\/)/, needs: ['CMakeLists.txt', 'armeniabot-port.json'], games: ['kart'] },
   kh: { src: 'kh/bin', title: 'KH 358/2 Days\'s program', include: /^[^/]+\.(exe|dll)$|^LICENSE[^/]*$|^THIRD_PARTY_NOTICES\.md$|^default_settings\.ini$/, needs: ['khdays-native.exe'], games: ['kh'] },
   // The Sims 2 (2026-12-14, sims2.js): the game is compiled on the player's PC from their disc, so it needs a C++
   // compiler (llvm-mingw for Windows, trimmed: native/sims2-src/build.sh) and the runtime + recompiler (built by
@@ -187,4 +190,4 @@ function createEngines({ dir, net, manifest, packaged, repoNative, resourcesNati
   return { where, dirOf, ready, possible, ensure, ensureFor, stateFor, forGame, manifest: () => wanted };
 }
 
-module.exports = { ENGINES, forGame, cleanManifest, createEngines, safeRel };
+module.exports = { ENGINES, forGame, cleanManifest, createEngines, safeRel, unzip };

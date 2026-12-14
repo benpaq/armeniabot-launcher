@@ -1,2 +1,3 @@
 engines/** -text
 native/kh-src/** text eol=lf
+native/kart/** -text
