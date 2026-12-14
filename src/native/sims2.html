@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; font-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+  <title>The Sims 2</title>
+  <!-- The Sims 2's own window in the app (sims2.js): finding the disc, making the player's copy, playing, saving.
+       The library's look, as the update window (update.html). -->
+  <style>
+    @font-face { font-family: Figtree; src: url(../fonts/Figtree.ttf) format('truetype'); font-weight: 300 900; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+    body { font-family: Figtree, 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; color: #e8edf3; -webkit-user-select: none; user-select: none; }
+    .card { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 22px 24px 20px; border-radius: 14px;
+      background: radial-gradient(120% 90% at 100% 0%, #1d3a2a 0%, rgba(29, 58, 42, 0) 55%), #121926;
+      border: 1px solid #2a3550; box-shadow: 0 18px 60px rgba(0, 0, 0, .55); -webkit-app-region: drag; }
+    .top { display: flex; align-items: center; gap: 14px; }
+    .gem { width: 44px; height: 44px; flex: none; }
+    .kicker { font-size: 11px; font-weight: 800; letter-spacing: .14em; color: #46c46e; text-transform: uppercase; }
+    h1 { margin: 2px 0 0; font-size: 21px; font-weight: 800; line-height: 1.2; }
+    .x { position: absolute; top: 12px; right: 12px; width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; color: #8f9bb0;
+      font: inherit; font-size: 20px; line-height: 1; cursor: pointer; -webkit-app-region: no-drag; }
+    .x:hover { background: #1f2940; color: #e8edf3; }
+    p.sub { margin: 14px 0 0; font-size: 14px; line-height: 1.45; color: #aab5c8; min-height: 40px; }
+    .disc { margin-top: 8px; font-size: 12px; color: #7f8aa0; }
+    .disc b { color: #aab5c8; font-weight: 700; }
+    .grow { flex: 1; }
+    .bar { margin-top: 16px; height: 8px; border-radius: 99px; background: #233047; overflow: hidden; }
+    .bar i { display: block; height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg, #3fae63, #5ad682); transition: width .3s; }
+    .bar.wait i { width: 30%; animation: slide 1.1s ease-in-out infinite; }
+    @keyframes slide { 0% { margin-left: -30%; } 100% { margin-left: 100%; } }
+    .btns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; -webkit-app-region: no-drag; }
+    button.b { height: 38px; padding: 0 18px; border: 0; border-radius: 6px; font: inherit; font-size: 13px; font-weight: 800; letter-spacing: .05em; cursor: pointer; }
+    .go { background: #46c46e; color: #0b1018; }
+    .go:hover { background: #5ad682; }
+    .no { background: #233047; color: #e6ebf2; }
+    .no:hover { background: #2d3d59; }
+    button:focus { outline: none; }
+    [hidden] { display: none !important; }
+    .error .kicker { color: #e0b45a; }
+    .error .card { background: radial-gradient(120% 90% at 100% 0%, #3a2f1d 0%, rgba(58, 47, 29, 0) 55%), #121926; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <button class="x" id="x" aria-label="Close">×</button>
+    <div class="top">
+      <!-- (a plumbob, drawn here: no picture of the game's own) -->
+      <svg class="gem" viewBox="0 0 44 44" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8af0a6"/><stop offset="1" stop-color="#2f9d55"/></linearGradient></defs>
+        <path d="M22 2 L33 22 L22 42 L11 22 Z" fill="url(#g)"/><path d="M22 2 L22 42 L11 22 Z" fill="#000" opacity=".18"/><path d="M11 22 H33" stroke="#0b1018" stroke-opacity=".35"/></svg>
+      <div><div class="kicker" id="kicker">PC version</div><h1 id="title">The Sims 2</h1></div>
+    </div>
+    <p class="sub" id="sub">Starting…</p>
+    <div class="disc" id="disc" hidden>Disc: <b id="discName"></b></div>
+    <div class="grow"></div>
+    <div class="bar wait" id="bar"><i id="fill"></i></div>
+    <div class="btns">
+      <button class="b no" id="logs" hidden>OPEN LOGS</button>
+      <button class="b no" id="cancel">CANCEL</button>
+      <button class="b go" id="retry" hidden>TRY AGAIN</button>
+      <button class="b go" id="pick" hidden>PICK YOUR DISC</button>
+    </div>
+  </div>
+  <script>
+    const $ = id => document.getElementById(id);
+    const ask = a => window.sims2 && window.sims2.ask(a);
+    $('x').onclick = () => ask('cancel');
+    $('cancel').onclick = () => ask('cancel');
+    $('pick').onclick = () => ask('pick');
+    $('retry').onclick = () => ask('retry');
+    $('logs').onclick = () => ask('logs');
+    addEventListener('keydown', e => { if (e.key === 'Escape') ask('cancel'); });
+    // { title, text, frac (0..1, or null: busy), pick, retry, error, playing, disc }
+    function show(v) {
+      document.body.classList.toggle('error', !!v.error);
+      $('kicker').textContent = v.error ? 'Needs a look' : v.playing ? 'Playing on PC' : 'PC version';
+      $('title').textContent = v.title || 'The Sims 2';
+      $('sub').textContent = v.text || '';
+      $('disc').hidden = !v.disc;
+      $('discName').textContent = v.disc || '';
+      const idle = !!(v.pick || v.error || v.playing);
+      $('bar').hidden = idle && v.frac == null;
+      $('bar').classList.toggle('wait', v.frac == null);
+      $('fill').style.width = v.frac == null ? '' : Math.round(v.frac * 100) + '%';
+      $('pick').hidden = !v.pick;
+      $('retry').hidden = !v.retry;
+      $('logs').hidden = !v.error;
+      $('cancel').hidden = !!v.playing;
+      $('cancel').textContent = v.pick || v.error ? 'CLOSE' : 'CANCEL';
+    }
+    if (window.sims2) window.sims2.on(show);
+  </script>
+</body>
+</html>

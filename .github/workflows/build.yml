@@ -54,8 +54,11 @@ jobs:
   # Kingdom Hearts 358/2 Days's native program (built from source, kept in the cache: kh-native.yml)
   kh:
     uses: ./.github/workflows/kh-native.yml
+  # The Sims 2's compiler + runtime (sims2-native.yml; built on Linux, kept in the cache until native/sims2-src changes)
+  sims2:
+    uses: ./.github/workflows/sims2-native.yml
   build:
-    needs: [q64core, nook, mk64, kh]
+    needs: [q64core, nook, mk64, kh, sims2]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -91,6 +94,11 @@ jobs:
         with:
           name: khdays-native
           path: native/kh/bin
+      - name: Get The Sims 2's compiler and runtime (the sims2 job)
+        uses: actions/download-artifact@v4
+        with:
+          name: sims2-native
+          path: native
       - name: Test
         env:
           Q64_REQUIRE: '1'

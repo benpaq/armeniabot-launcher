@@ -22,7 +22,12 @@ const ENGINES = {
   q64: { src: 'quest64', title: 'Quest 64\'s emulator', include: /^bin\/[^/]+\.dll$|^angle\/[^/]+\.dll$|^angle\/LICENSE$/i, needs: ['bin/q64host.dll', 'angle/libEGL.dll'], games: ['quest64'] },
   nook: { src: 'nook', title: 'Animal Crossing\'s program', include: /./, needs: ['nook-native.json'], games: ['nook'] },
   mk64: { src: 'mk64', title: 'Mario Kart 64\'s program', include: /./, needs: ['manifest.json'], games: ['mk64'] },
-  kh: { src: 'kh/bin', title: 'KH 358/2 Days\'s program', include: /^[^/]+\.(exe|dll)$|^LICENSE[^/]*$|^THIRD_PARTY_NOTICES\.md$|^default_settings\.ini$/, needs: ['khdays-native.exe'], games: ['kh'] }
+  kh: { src: 'kh/bin', title: 'KH 358/2 Days\'s program', include: /^[^/]+\.(exe|dll)$|^LICENSE[^/]*$|^THIRD_PARTY_NOTICES\.md$|^default_settings\.ini$/, needs: ['khdays-native.exe'], games: ['kh'] },
+  // The Sims 2 (2026-12-14, sims2.js): the game is compiled on the player's PC from their disc, so it needs a C++
+  // compiler (llvm-mingw for Windows, trimmed: native/sims2-src/build.sh) and the runtime + recompiler (built by
+  // .github/workflows/sims2-native.yml from native/sims2-src). Neither holds anything of the game.
+  mingw: { src: 'mingw', title: 'The compiler for The Sims 2', include: /./, needs: ['mingw.json', 'bin/clang.exe', 'bin/ld.lld.exe'], games: ['sims2'] },
+  sims2: { src: 'sims2', title: 'The Sims 2\'s PC runtime', include: /./, needs: ['sims2-native.json', 'lib/libsims2rt.a', 'recomp/xbe_recomp.exe'], games: ['sims2'] }
 };
 const VERSION = /^[a-f0-9]{12}$/;
 const URL_OK = /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/;
