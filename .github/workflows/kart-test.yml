@@ -67,6 +67,7 @@ jobs:
         env:
           SHOT_DIR: ${{ runner.temp }}
           KART_SOFT_GL: ${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin
+          KART_DIAG: '1'
         run: node scripts/kart-standin.js "${{ runner.temp }}\kt" web-standin
       - uses: actions/upload-artifact@v4
         if: always()

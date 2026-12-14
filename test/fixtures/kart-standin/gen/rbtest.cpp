@@ -54,6 +54,16 @@ static void confirm(uint64_t tick, uint64_t hash) {
     T.digest = (T.digest ^ hash) * 1099511628211ull;
     static const bool all = getenv("RB_ALL") != nullptr;
     if (all || tick % 60 == 0 || tick <= 3) diagnostic_log("[rbtest] frame %llu hash %016llx\n", (unsigned long long)tick, (unsigned long long)hash);
+    // RB_PARTS=1 (to find where two builds part): the scheduler words and each region's own checksum, as the
+    // state is now (exact for a confirmed frame in lockstep / netref, where nothing has run past it yet)
+    static const bool parts = getenv("RB_PARTS") != nullptr;
+    if (parts && (all || tick % 60 == 0 || tick <= 3)) {
+        auto region = [](uint32_t a, uint32_t n) { uint64_t h = 1469598103934665603ull; const uint8_t* p = g_mem + (a & 0x3FFFFFFFu); for (uint32_t i = 0; i < n; ++i) { h ^= p[i]; h *= 1099511628211ull; } return (unsigned long long)(h & 0xFFFFFFFFu); };
+        diagnostic_log("[rbtest] parts %llu cur=%u ready=%u dec=%u frame=%u posted=%u done=%u audio=%u | S %08llx 20 %08llx 28 %08llx 29 %08llx 2A %08llx 30 %08llx | edges %llu\n",
+            (unsigned long long)tick, mem_r32(0x80101000u), mem_r32(0x80101004u), mem_r32(0x80101008u), mem_r32(0x8010100Cu), mem_r32(0x80101010u), mem_r32(0x80101014u), mem_r32(0x80101018u),
+            region(0x80101000u, 256), region(0x80200000u, 0x10000), region(0x80280000u, 0x10000), region(0x80290000u, 0x10000), region(0x802A0000u, 0x400), region(0x80300000u, 0x100000),
+            (unsigned long long)g_vcount);
+    }
     if (tick == T.frames) {
         diagnostic_log("[rbtest] DONE mode=%s frames=%llu digest=%016llx rollbacks=%llu replayed=%llu late_goback=%llu further=%llu depth_avg=%.1f depth_max=%llu capture_ms=%.3f restore_ms=%.3f\n",
             getenv("RB_MODE") ? getenv("RB_MODE") : "ref", (unsigned long long)tick, (unsigned long long)T.digest, (unsigned long long)T.rollbacks,

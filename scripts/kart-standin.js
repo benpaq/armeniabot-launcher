@@ -63,6 +63,74 @@ async function build() {
   } finally { clearInterval(t); }
 }
 
+// KART_DIAG=1: before the races, each side plays the race's inputs alone (RB_MODE=netref: no network, no
+// rollback) and prints every frame's checksum and its parts; the first frame where the PC and browser builds (or two
+// PC runs) differ is shown. Same inputs, same code: any difference is a build or timing one, not the network's.
+const DIAG_ENV = { RB_MODE: 'netref', RB_ALL: '1', RB_PARTS: '1', RB_WORK: '50', RB_DELAY: '4', GCN_WRITE_WATCH: '1' };
+function frameLines(lines) {
+  const by = new Map();
+  for (const l of lines) { const m = /\[rbtest\] (?:frame|parts) (\d+) (.*)$/.exec(l); if (m) by.set(m[1] + (l.includes(' parts ') ? 'p' : 'h'), m[2]); }
+  return by;
+}
+async function soloPc(exe, frames, tag) {
+  const key = crypto.randomBytes(16).toString('hex');
+  const srv = net.createServer(c => { c.on('data', () => {}); c.on('error', () => {}); });   // the line: only the key matters
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const run = fs.mkdtempSync(path.join(work, 'solo-'));
+  const env = { ...process.env, ...DIAG_ENV, RB_FRAMES: String(frames), MKDD_BRIDGE: `${srv.address().port}:${key}`, MKDD_PAGE_FILES: run,
+    GCN_GAME_IMAGE: standinDisc(path.join(run, 'disc.iso')), GCN_OWNED_STACKS: '1', SDL_AUDIODRIVER: 'dummy' };
+  const lines = [];
+  await new Promise(resolve => {
+    const g = spawn(exe, ['--no-input-log'], { env, cwd: run });
+    let out = '';
+    const on = d => { out += d; let i; while ((i = out.indexOf('\n')) >= 0) { lines.push(out.slice(0, i).trim()); out = out.slice(i + 1); } };
+    g.stdout.on('data', on); g.stderr.on('data', on);
+    const t = setTimeout(() => { try { g.kill(); } catch { /* gone */ } }, 120000);
+    g.on('exit', c => { clearTimeout(t); log(`[diag] ${tag}: exit ${c}, ${lines.filter(l => /DONE/.test(l))[0] || lines.filter(l => /FATAL/.test(l))[0] || 'no DONE'}`); resolve(); });
+  });
+  srv.close();
+  return lines;
+}
+async function soloWeb(browser, frames) {
+  const port = 8700 + Math.floor(Math.random() * 100);
+  const relay = spawn(process.execPath, [path.join(FIX, 'relay', 'serve.js')], { env: { ...process.env, PORT: String(port), WWW: path.join(work, 'www') }, stdio: 'ignore' });
+  await new Promise(r => setTimeout(r, 800));
+  const pg = await browser.newPage();
+  const env = Object.entries(DIAG_ENV).filter(([k]) => k !== 'RB_MODE').map(([k, v]) => `${k}=${v}`).join(',');
+  await pg.goto(`http://127.0.0.1:${port}/kart/index.html?mode=netref&frames=${frames}&env=${encodeURIComponent(env)}`);
+  const t0 = Date.now();
+  let lines = [];
+  while (Date.now() - t0 < 120000) {
+    await new Promise(r => setTimeout(r, 1000));
+    lines = await pg.evaluate(() => window.lines || []);
+    if (lines.some(l => /DONE|FATAL|ABORT|THROW/.test(l))) break;
+  }
+  log(`[diag] web: ${lines.filter(l => /DONE/.test(l))[0] || lines.filter(l => /FATAL|ABORT|THROW/.test(l))[0] || 'no DONE'}`);
+  await pg.close(); relay.kill();
+  return lines;
+}
+function firstDiff(aName, a, bName, b) {
+  const A = frameLines(a), B = frameLines(b);
+  for (let t = 0; t < 100000; t++) {
+    const ha = A.get(t + 'h'), hb = B.get(t + 'h');
+    if (ha === undefined || hb === undefined) { log(`[diag] ${aName} = ${bName} for frames 0-${t - 1}`); return; }
+    if (ha !== hb) {
+      log(`[diag] ${aName} and ${bName} part at frame ${t}`);
+      for (const u of [t - 1, t]) if (u >= 0) { log(`[diag]   ${aName} ${u}: ${A.get(u + 'p')}`); log(`[diag]   ${bName} ${u}: ${B.get(u + 'p')}`); }
+      return;
+    }
+  }
+}
+async function diag(exe, browser) {
+  const frames = 300;
+  const pc1 = await soloPc(exe, frames, 'pc run 1');
+  const pc2 = await soloPc(exe, frames, 'pc run 2');
+  const web = await soloWeb(browser, frames);
+  for (const l of pc1.filter(l => /FATAL|rror/.test(l)).slice(0, 5)) log('[diag] pc1 ' + l);
+  firstDiff('pc1', pc1, 'pc2', pc2);
+  firstDiff('pc1', pc1, 'web', web);
+}
+
 // one race: the PC stand-in in slot `pcSlot`, the browser one in the other
 async function race(exe, pcSlot, browser) {
   const KartNativeNet = require(path.join(FIX, 'native.js'));
@@ -159,6 +227,7 @@ async function main() {
   standinDisc(path.join(work, 'www', 'disc.iso'));
   const { chromium } = require('playwright');
   const browser = await chromium.launch({ args: ['--enable-features=WebAssemblyExperimentalJSPI'] });
+  if (process.env.KART_DIAG) await diag(exe, browser);
   let bad = 0;
   for (const slot of [1, 0]) {
     const r = await race(exe, slot, browser);
