@@ -133,9 +133,25 @@ async function race(exe, pcSlot, browser) {
   return done;
 }
 
+// A CI runner has no GPU: Windows there only offers OpenGL 1.1 ("GDI Generic"). KART_SOFT_GL
+// names a folder with Mesa's software OpenGL (llvmpipe); its opengl32.dll goes next to the test
+// game only (never into the app), which Windows then loads before its own, and the folder joins
+// PATH for the DLLs those need.
+function softGl(exe) {
+  const dir = process.env.KART_SOFT_GL;
+  if (!dir) return;
+  const files = fs.readdirSync(dir).filter(f => /^(opengl32|libgallium_wgl|libglapi|dxil)\.dll$/i.test(f));
+  if (!files.some(f => /^opengl32\.dll$/i.test(f))) throw new Error(`KART_SOFT_GL: no opengl32.dll in ${dir}`);
+  for (const f of files) fs.copyFileSync(path.join(dir, f), path.join(path.dirname(exe), f));
+  process.env.PATH = dir + path.delimiter + process.env.PATH;
+  process.env.GALLIUM_DRIVER = process.env.GALLIUM_DRIVER || 'llvmpipe';
+  log(`[gl] software OpenGL next to the test game: ${files.join(', ')}`);
+}
+
 async function main() {
   fs.mkdirSync(work, { recursive: true });
   const exe = process.env.KART_EXE || await build();
+  softGl(exe);
   if (!wasmDir) { log('no browser stand-in given: built only'); return; }
   fs.mkdirSync(path.join(work, 'www'), { recursive: true });
   for (const f of ['mkdd.js', 'mkdd.wasm']) fs.copyFileSync(path.join(wasmDir, f), path.join(work, 'www', f));

@@ -52,6 +52,13 @@ jobs:
           npm ci
           npm install --no-save playwright@1.66.0
           npx playwright install chromium
+      # the runner has no GPU, only Windows' OpenGL 1.1: Mesa's software one for the test game
+      - uses: msys2/setup-msys2@v2
+        id: msys2
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-mesa
       - uses: actions/download-artifact@v4
         with:
           name: kart-web-standin
@@ -59,6 +66,7 @@ jobs:
       - name: Build the PC stand-in the way the app does, then race it against the browser one
         env:
           SHOT_DIR: ${{ runner.temp }}
+          KART_SOFT_GL: ${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin
         run: node scripts/kart-standin.js "${{ runner.temp }}\kt" web-standin
       - uses: actions/upload-artifact@v4
         if: always()
