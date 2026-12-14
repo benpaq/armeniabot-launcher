@@ -160,6 +160,9 @@
     ],
     "36": [
       "Pokémon Boundless opens its lobby first. The game's own window stays out of sight until you pick a save or New game, then shows in the middle of the screen."
+    ],
+    "43": [
+      "Custom Emerald: an entrance intro can have its own sound, and its maker picks when it plays: together with the Pokémon's entrance and cry, or before it comes out."
     ]
   }
 }

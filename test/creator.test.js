@@ -55,6 +55,21 @@ test('an entrance intro goes to the game as its PNG strip', () => {
   assert.match(pack, /\["introFrames"\]=0,\["introFps"\]=15/);
 });
 
+test('an entrance intro brings its own sound and when it plays', () => {
+  const png = Buffer.from('\x89PNG fake strip', 'latin1'), wav = Buffer.from('RIFF....WAVEfmt fake', 'latin1');
+  const bundle = { mons: [
+    { id: 8, name: 'loud', files: { front: 'F', intro: 'data:image/png;base64,' + png.toString('base64'), introSound: 'data:audio/wav;base64,' + wav.toString('base64') },
+      evos: [], introFrames: 45, introFps: 15, introMode: 'before' },
+    { id: 9, name: 'quiet', files: { front: 'F', intro: 'data:image/png;base64,' + png.toString('base64') }, evos: [], introFrames: 45 },
+    { id: 10, name: 'noclip', files: { front: 'F', introSound: 'data:audio/wav;base64,' + wav.toString('base64') }, evos: [], introFrames: 0 }] };
+  const files = bundleFiles(bundle, url => (url === 'F' ? solid(64, 64, [200, 0, 0, 255]) : null));
+  assert.deepStrictEqual(files['creator/8/intro.wav'], wav);
+  assert.ok(!files['creator/9/intro.wav'] && !files['creator/10/intro.wav'], 'no sound, or no clip to go with it');
+  const pack = files['creator/pack.lua'].toString();
+  assert.match(pack, /\["introSound"\]=true,\["introMode"\]="before"/);
+  assert.match(pack, /\["introSound"\]=false,\["introMode"\]="together"/);
+});
+
 test('Lua tables, pictures and cries the way the page made them', () => {
   assert.strictEqual(toLua({ a: [1, 'x"y'], 2: true, n: null }), '{[2]=true,["a"]={1,"x\\"y"},["n"]=nil}');
   assert.deepStrictEqual([...scaleNearest(solid(1, 1, [1, 2, 3, 4]), 2, 1)], [1, 2, 3, 4, 1, 2, 3, 4]);

@@ -160,8 +160,13 @@ function bundleFiles(bundle, decode) {
     if (f.cry) files[`${d}/cry.wav`] = b64bytes(f.cry);
     // an entrance intro (Creator build 19): a PNG strip of 240x160 frames, kept as it is; the game reads it when it
     // plays it, once, over the whole battle when this one comes out against you
-    if (f.intro && m.introFrames > 0) files[`${d}/intro.png`] = b64bytes(f.intro);
-    else m.introFrames = 0;
+    // Creator build 21: its own sound (intro.wav, played with the clip) and when it plays (introMode: "together"
+    // with its entrance animation and cry, or "before" it)
+    if (f.intro && m.introFrames > 0) {
+      files[`${d}/intro.png`] = b64bytes(f.intro);
+      if (f.introSound) files[`${d}/intro.wav`] = b64bytes(f.introSound);
+      m.introSound = !!f.introSound;
+    } else { m.introFrames = 0; m.introSound = false; }
   }
   const SIZES = { title: [128, 128], logo: [184, 80] };
   for (const [key, url] of Object.entries(bundle.art || {})) {
@@ -177,7 +182,7 @@ function bundleFiles(bundle, decode) {
       moves: m.moves, growth: m.growth, catchRate: m.catchRate, expYield: m.expYield, gender: m.gender,
       category: capWords(m.category), height: Math.max(1, Math.round((+m.height || 1) * 10)), weight: Math.max(1, Math.round((+m.weight || 20) * 10)),
       credit: m.credit, blurb: m.blurb || '',
-      evos: m.evos || [], frontY: m.frontY || 0, anim: m.anim == null ? null : m.anim, introFrames: m.introFrames || 0, introFps: m.introFps || 15, backAnim: m.backAnim == null ? null : m.backAnim,
+      evos: m.evos || [], frontY: m.frontY || 0, anim: m.anim == null ? null : m.anim, introFrames: m.introFrames || 0, introFps: m.introFps || 15, introSound: !!m.introSound, introMode: m.introMode === 'before' ? 'before' : 'together', backAnim: m.backAnim == null ? null : m.backAnim,
       cryEnv: m.anim === 'cry' && m.files && m.files.cry ? cryEnvelope(b64bytes(m.files.cry)) : null,
       backY: m.backY || 0 })),
     wild: a.wild || {}, trainers: a.trainers || {}, gifts: a.gifts || {}, starters: a.starters || [], story: a.story || {},
