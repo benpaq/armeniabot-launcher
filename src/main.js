@@ -24,6 +24,7 @@ const { createNative } = require('./native/host');
 const { createRecent } = require('./recent');
 const { createTray } = require('./tray');
 const { createAppLog, createWatch } = require('./applog');
+const { startupPlan, loginItem } = require('./startup');
 
 const BUILD = (() => { try { return Number(require('./build.json').build) || 0; } catch { return 0; } })();
 const PORTED = (() => { try { return require('./ported.json'); } catch { return { games: {} }; } })();
@@ -53,6 +54,8 @@ async function withEngine(id) {
 // (build 21) a tray menu's ask for the library page, given to it once it's loaded (native:info / native:command)
 let pendingCmd = null;
 let quitting = false, hiddenForGame = false;
+// (2026-12-15) how this start shows the window: 'normal', 'minimized' or 'tray' (startup.js)
+let startShow = 'normal';
 // (build 22) app.log: what the library window did, for when it shows nothing (applog.js)
 let alog = { write() {} };
 
@@ -109,7 +112,14 @@ function createWindow() {
   });
   if (st.max) win.maximize();
   if (st.full) win.setFullScreen(true);
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => {
+    // (2026-12-15) started with Windows and "start minimized" on: minimized on the taskbar, or only the tray icon
+    const how = startShow;
+    startShow = 'normal';
+    if (how === 'tray' && trayOn()) return;
+    if (how === 'minimized' || how === 'tray') { win.showInactive(); win.minimize(); return; }
+    win.show();
+  });
   win.on('close', e => {
     saveState();
     // a native game still running (its own window): the library steps out of sight instead, so the game keeps its
@@ -250,6 +260,8 @@ ipcMain.on('native:presence', (e, g) => {
 });
 // how rich presence is doing, for the library's SETTINGS (connected, or why not)
 ipcMain.handle('native:presence-status', e => (fromLibrary(e) && presence ? presence.state() : null));
+// (2026-12-15) who's online, from the library's friends panel: the tray menu lists them
+ipcMain.on('native:friends', (e, list) => { if (fromLibrary(e) && tray) tray.friends(list); });
 // the bot's Discord application id (its /config.json, the same one the library signs in with)
 let clientIdAsk = null;
 function clientId() {
@@ -328,6 +340,18 @@ ipcMain.handle('native:roms', async (e, op, name) => {
   return null;
 });
 
+// (2026-12-15) the "start with Windows" setting: Windows' own list of programs that start at sign-in (only the installed
+// app: a copy run from its folder for testing doesn't add itself)
+let loginLast = '';
+function loginSet(all) {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  const want = loginItem(all);
+  const key = JSON.stringify(want);
+  if (key === loginLast) return;
+  loginLast = key;
+  try { app.setLoginItemSettings({ ...want, path: process.execPath }); } catch (err) { alog.write('[app] start with Windows:', err.message); }
+}
+
 nativeTheme.themeSource = 'dark';
 Menu.setApplicationMenu(null);
 
@@ -394,6 +418,8 @@ function trayAct(what, id) {
     showLibrary({ cmd: 'play', id });
   } else if (what === 'library') showLibrary();
   else if (what === 'settings') showLibrary({ cmd: 'settings' });
+  else if (what === 'friends') showLibrary({ cmd: 'friends' });
+  else if (what === 'downloads') showLibrary({ cmd: 'downloads' });
   else if (what === 'roms') { if (roms) shell.openPath(roms.folder); }
   else if (what === 'update') { if (updater) updater.check(true); }
   else if (what === 'quit') app.quit();
@@ -409,7 +435,9 @@ app.whenReady().then(() => {
     if (presence) presence.refresh();
     if (packs) sendGames();          // (a game's "browser version" setting changes how it runs)
     if (tray) tray.set(!!all.trayOnClose);
+    loginSet(all);
   });
+  loginSet(settings.all());
   recent = createRecent(app.getPath('userData'), () => { if (tray) tray.draw(); });
   tray = createTray({ Tray, Menu, nativeImage, net, BrowserWindow, dir: app.getPath('userData'), recent,
     iconPath: path.join(__dirname, process.platform === 'win32' ? 'tray.ico' : 'icon.png'),
@@ -469,6 +497,11 @@ app.whenReady().then(() => {
   }, 15000);
   serve();
   permissions();
+  // (2026-12-15) started with Windows / the last game straight away (startup.js)
+  const plan = startupPlan({ argv: process.argv, settings: settings.all(), recent: recent.all() });
+  alog.write('[app] start plan:', plan.show, plan.play || '-');
+  startShow = plan.show;
+  if (plan.play && !pendingCmd) pendingCmd = { cmd: 'play', id: plan.play };
   createWindow();
   // the newest list of games ready in the app (packs.json); the page is told when it changes
   packs.refresh();

@@ -2,21 +2,31 @@
 // The app's icon in the taskbar's corner (the tray by the clock), like Steam's (build 21, benpaq 2026-12-07: "a setting
 // to keep the launcher in the taskbar and give it the same options as something like Steam has"). Only while the
 // setting trayOnClose is on: closing the library's window then leaves the app running here.
-// Right-click: the games played lately (with their covers), then Library, ROMs folder, Settings, Check for updates,
+// Right-click: the games played lately (with their covers), friends online (2026-12-15: who has the library open and
+// what they're playing, as the library last said), then Library, Downloads, ROMs folder, Settings, Check for updates,
 // and Exit. A click on the icon opens the library.
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
 // The menu, as Electron's Menu.buildFromTemplate takes it (kept apart so a test can read it)
-function menuTemplate({ recent, iconOf = () => undefined, running = () => false, act }) {
+const amp = t => String(t).replace(/&/g, '&&');
+const FRIENDS_SHOWN = 8;
+function menuTemplate({ recent, friends = [], iconOf = () => undefined, running = () => false, act }) {
   const t = [];
   for (const r of recent) {
-    t.push({ label: (r.title || r.id).replace(/&/g, '&&'), icon: iconOf(r), click: () => act('play', r.id),
+    t.push({ label: amp(r.title || r.id), icon: iconOf(r), click: () => act('play', r.id),
       sublabel: running(r.id) ? 'Playing' : undefined });
   }
   if (t.length) t.push({ type: 'separator' });
+  if (friends.length) {
+    const sub = friends.slice(0, FRIENDS_SHOWN).map(f => ({ label: amp(`${f.name}: ${f.game ? `playing ${f.gameTitle || f.game}` : 'in the library'}`), click: () => act('friends') }));
+    if (friends.length > FRIENDS_SHOWN) sub.push({ label: `and ${friends.length - FRIENDS_SHOWN} more`, click: () => act('friends') });
+    t.push({ label: `Friends online (${friends.length})`, submenu: sub });
+    t.push({ type: 'separator' });
+  }
   t.push({ label: 'Library', click: () => act('library') });
+  t.push({ label: 'Downloads', click: () => act('downloads') });
   t.push({ label: 'ROMs folder', click: () => act('roms') });
   t.push({ type: 'separator' });
   t.push({ label: 'Settings', click: () => act('settings') });
@@ -91,12 +101,25 @@ function createIcons({ nativeImage, net, BrowserWindow, dir, onReady }) {
   };
 }
 
+// friends: what the library page last said ({ id, name, game, gameTitle }; native:friends), cleaned
+function cleanFriends(list) {
+  const out = [];
+  for (const f of Array.isArray(list) ? list : []) {
+    if (!f || typeof f.name !== 'string' || !f.name.trim()) continue;
+    out.push({ name: f.name.trim().slice(0, 40), game: typeof f.game === 'string' ? f.game.slice(0, 40) : '',
+      gameTitle: typeof f.gameTitle === 'string' ? f.gameTitle.slice(0, 80) : '' });
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+
 function createTray({ Tray, Menu, nativeImage, net, BrowserWindow, iconPath, dir, recent, running, act, platform = process.platform }) {
-  let tray = null;
+  let tray = null, friends = [], friendsKey = '';
   const icons = createIcons({ nativeImage, net, BrowserWindow, dir: path.join(dir, 'tray-icons'), onReady: () => draw() });
   function draw() {
     if (!tray || tray.isDestroyed()) return;
-    tray.setContextMenu(Menu.buildFromTemplate(menuTemplate({ recent: recent.all(), iconOf: r => icons.get(r.image), running, act })));
+    tray.setContextMenu(Menu.buildFromTemplate(menuTemplate({ recent: recent.all(), friends, iconOf: r => icons.get(r.image), running, act })));
+    tray.setToolTip(friends.length ? `armeniabot Activities: ${friends.length} friend${friends.length === 1 ? '' : 's'} online` : 'armeniabot Activities');
   }
   return {
     on: () => !!(tray && !tray.isDestroyed()),
@@ -115,6 +138,15 @@ function createTray({ Tray, Menu, nativeImage, net, BrowserWindow, iconPath, dir
       }
     },
     draw,
+    // who's online (the library page tells the app on every update); redrawn only when it changed
+    friends(list) {
+      const next = cleanFriends(list);
+      const key = JSON.stringify(next);
+      if (key === friendsKey) return;
+      friendsKey = key;
+      friends = next;
+      draw();
+    },
     // a note by the tray icon (Windows: a notification), the first time the window closes into it
     tell(title, content) {
       if (!tray || tray.isDestroyed() || typeof tray.displayBalloon !== 'function') return;
@@ -124,4 +156,4 @@ function createTray({ Tray, Menu, nativeImage, net, BrowserWindow, iconPath, dir
   };
 }
 
-module.exports = { createTray, menuTemplate };
+module.exports = { createTray, menuTemplate, cleanFriends };
