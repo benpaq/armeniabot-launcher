@@ -41,7 +41,7 @@ jobs:
           test "$(git -C torch rev-parse HEAD)" = "$TORCH"
           git -C libultraship submodule update --init --recursive
           git -C torch submodule update --init --recursive
-          for p in spaghettikart-web torch-web spaghettikart-rollback spaghettikart-native; do
+          for p in spaghettikart-web torch-web spaghettikart-rollback spaghettikart-native spaghettikart-update9; do
             echo "patch $p"
             patch -p1 --no-backup-if-mismatch < "../engines/mk64/patches/$p.patch"
           done

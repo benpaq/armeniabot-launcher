@@ -1,0 +1,901 @@
+diff --git a/src/code_80005FD0.c b/src/code_80005FD0.c
+index e838ab6..044c5fc 100644
+--- a/src/code_80005FD0.c
++++ b/src/code_80005FD0.c
+@@ -41,6 +41,7 @@
+ #include <stdio.h>
+ 
+ #include "port/Game.h"
++#include "port/net_bots.h"
+ #include "engine/tracks/Track.h"
+ #include "engine/RaceManager.h"
+ 
+@@ -1486,7 +1487,7 @@ void update_player_path_completion(s32 playerId, Player* player) {
+                 if (playerX < 300.0f) {
+                     var_v1 = 1;
+                     var_t0 = 1;
+-                } else if ((playerX < 1300.0f) && (gLapCountByPlayerId[playerId] < 2) && ((D_801634EC == 1))) {
++                } else if ((playerX < 1300.0f) && (gLapCountByPlayerId[playerId] < gNetLaps - 1) && ((D_801634EC == 1))) {
+                     var_v1 = 1;
+                     var_t0 = 1;
+                 }
+@@ -1495,7 +1496,7 @@ void update_player_path_completion(s32 playerId, Player* player) {
+                     var_v1 = 1;
+                     var_t0 = 1;
+                 } else {
+-                    if ((playerX > -1300.0f) && (gLapCountByPlayerId[playerId] < 2) && (D_801634EC == 1)) {
++                    if ((playerX > -1300.0f) && (gLapCountByPlayerId[playerId] < gNetLaps - 1) && (D_801634EC == 1)) {
+                         var_v1 = 1;
+                         var_t0 = 1;
+                     }
+@@ -1509,7 +1510,7 @@ void update_player_path_completion(s32 playerId, Player* player) {
+         if ((var_v1 != 0) && (playerZ <= gPathStartZ)) {
+             if (gPathStartZ < previousPlayerZ) {
+                 gLapCountByPlayerId[playerId]++;
+-                if ((gModeSelection == GRAND_PRIX) && (gLapCountByPlayerId[playerId] == 5)) {
++                if ((gModeSelection == GRAND_PRIX) && (gLapCountByPlayerId[playerId] == gNetLaps + 2)) {
+                     if (gGPCurrentRaceRankByPlayerIdDup[playerId] == 7) {
+                         // clang-format off
+                         for (var_v0 = 0; var_v0 < NUM_PLAYERS; var_v0++) { gLapCountByPlayerId[var_v0]--; } // has to be one line to match
+@@ -7151,6 +7152,12 @@ void cpu_use_item_strategy(s32 playerId) {
+     bool isValidBanana1;
+     bool isValidBanana2;
+ 
++    // (update 9) a taken-over racer or a computer player uses its own item from the boxes (port/net_bots.c), not the
++    // items the game makes up for its computer racers
++    if (net_bots_driving(playerId)) {
++        return;
++    }
++
+ // Only used in this function
+ #define BANANA_ACTOR(actor) ((struct BananaActor*) (actor))
+ #define SHELL_ACTOR(actor) ((struct ShellActor*) (actor))
+@@ -7181,7 +7188,7 @@ void cpu_use_item_strategy(s32 playerId) {
+                                           RaceManager_GetRandomCPUItem(gGPCurrentRaceRankByPlayerId[playerId]));
+                 // Stock CPU Items
+             } else if ((((playerId * 20) + 100) < gNumPathPointsTraversed[playerId]) && (cpuStrategy->timer >= 0x259) &&
+-                       (cpuStrategy->numItemUse < 3) && (gLapCountByPlayerId[playerId] < 3)) {
++                       (cpuStrategy->numItemUse < 3) && (gLapCountByPlayerId[playerId] < gNetLaps)) {
+                 cpu_decisions_branch_item(
+                     playerId, &cpuStrategy->branch,
+                     RaceManager_GetRandomCPUItem(gGPCurrentRaceRankByPlayerId[playerId]));
+diff --git a/src/code_80057C60.c b/src/code_80057C60.c
+index dc9a0f0..09eefec 100644
+--- a/src/code_80057C60.c
++++ b/src/code_80057C60.c
+@@ -42,6 +42,7 @@
+ #include "engine/Matrix.h"
+ #include "engine/editor/Editor.h"
+ #include "port/interpolation/FrameInterpolation.h"
++#include "port/net_bots.h"
+ 
+ //! @warning this macro is undef'd at the end of this file
+ #define MAKE_RGB(r, g, b) (((r) << 0x10) | ((g) << 0x08) | (b << 0x00))
+@@ -852,7 +853,7 @@ void func_80059358(void) {
+ void render_hud_2p_horizontal_player_two_horizontal_player_one(void) {
+     if (gHUDDisable == 0) {
+         render_hud_timer(PLAYER_ONE);
+-        if (playerHUD[PLAYER_ONE].lapCount != 3) {
++        if (playerHUD[PLAYER_ONE].lapCount != D_8018D320) {
+             draw_hud_2d_texture_32x8(playerHUD[PLAYER_ONE].lapX, playerHUD[PLAYER_ONE].lapY,
+                                      (u8*) common_texture_hud_lap); // draw the lap word
+             draw_lap_count(playerHUD[PLAYER_ONE].lapX + 0xC, playerHUD[PLAYER_ONE].lapY - 4,
+@@ -868,7 +869,7 @@ void func_800593F0(void) {
+ void render_hud_2p_horizontal_player_two(void) {
+     if (gHUDDisable == 0) {
+         render_hud_timer(PLAYER_TWO);
+-        if (playerHUD[PLAYER_TWO].lapCount != 3) {
++        if (playerHUD[PLAYER_TWO].lapCount != D_8018D320) {
+             draw_hud_2d_texture_32x8(playerHUD[PLAYER_TWO].lapX, playerHUD[PLAYER_TWO].lapY,
+                                      (u8*) common_texture_hud_lap);
+             draw_lap_count(playerHUD[PLAYER_TWO].lapX + 0xC, playerHUD[PLAYER_TWO].lapY - 4,
+@@ -1280,7 +1281,7 @@ void func_8005A14C(s32 playerId) {
+         } else {
+             gObjectList[objectIndex].primAlpha = 0x00FF;
+         }
+-        if (lapCount >= 3) {
++        if (lapCount >= gNetLaps) {
+             gObjectList[objectIndex].direction_angle[2] = 0;
+             gObjectList[objectIndex].direction_angle[1] = 0;
+             gObjectList[objectIndex].direction_angle[0] = 0;
+@@ -2297,19 +2298,28 @@ void func_8005CB60(s32 playerId, s32 lapCount) {
+     if (playerHUD[playerId].lapCount < D_8018D320) {
+         playerHUD[playerId].someTimer = (u32) (s32) (gCourseTimer * 100.0f);
+         if (*huh < lapCount) {
++            // (update 9) more than 3 laps: the 3 lap times kept are the last 3 (the arrays hold 3)
++            s32 slot = *huh;
++            if (slot > 2) {
++                playerHUD[playerId].lapCompletionTimes[0] = playerHUD[playerId].lapCompletionTimes[1];
++                playerHUD[playerId].lapCompletionTimes[1] = playerHUD[playerId].lapCompletionTimes[2];
++                playerHUD[playerId].lapDurations[0] = playerHUD[playerId].lapDurations[1];
++                playerHUD[playerId].lapDurations[1] = playerHUD[playerId].lapDurations[2];
++                slot = 2;
++            }
+             temp_a0_2 = gTimePlayerLastTouchedFinishLine[playerId] * 100.0f;
+             playerHUD[playerId].timeLastTouchedFinishLine = temp_a0_2;
+-            playerHUD[playerId].lapCompletionTimes[*huh] = temp_a0_2;
++            playerHUD[playerId].lapCompletionTimes[slot] = temp_a0_2;
+             if (*huh == 0) {
+-                playerHUD[playerId].lapDurations[*huh] = playerHUD[playerId].timeLastTouchedFinishLine;
++                playerHUD[playerId].lapDurations[slot] = playerHUD[playerId].timeLastTouchedFinishLine;
+             } else {
+-                playerHUD[playerId].lapDurations[*huh] =
+-                    playerHUD[playerId].lapCompletionTimes[*huh] - playerHUD[playerId].lapCompletionTimes[*huh - 1];
++                playerHUD[playerId].lapDurations[slot] =
++                    playerHUD[playerId].lapCompletionTimes[slot] - playerHUD[playerId].lapCompletionTimes[slot - 1];
+             }
+-            playerHUD[playerId].someTimer1 = playerHUD[playerId].lapDurations[*huh];
++            playerHUD[playerId].someTimer1 = playerHUD[playerId].lapDurations[slot];
+             playerHUD[playerId].blinkTimer = 0x003C;
+-            if (lapCount == 3) {
+-                playerHUD[playerId].someTimer = playerHUD[playerId].lapCompletionTimes[*huh];
++            if (lapCount == gNetLaps) {
++                playerHUD[playerId].someTimer = playerHUD[playerId].lapCompletionTimes[slot];
+             }
+             if (gModeSelection == (s32) 1) {
+                 if (D_80165638 >= playerHUD[playerId].someTimer1) {
+@@ -2318,10 +2328,12 @@ void func_8005CB60(s32 playerId, s32 lapCount) {
+                     }
+                     func_800C90F4(0U, (player->characterId * 0x10) + SOUND_ARG_LOAD(0x29, 0x00, 0x80, 0x0D));
+                     D_80165638 = playerHUD[playerId].someTimer1;
+-                    D_80165658[lapCount - 1] = 1;
++                    if (lapCount >= 1 && lapCount <= 3) {
++                        D_80165658[lapCount - 1] = 1;
++                    }
+                     D_801657E3 = 1;
+                 }
+-                if ((lapCount == 3) && ((u32) playerHUD[playerId].someTimer < (u32) D_80165648)) {
++                if ((lapCount == gNetLaps) && ((u32) playerHUD[playerId].someTimer < (u32) D_80165648)) {
+                     D_801657E5 = 1;
+                 }
+             }
+@@ -2331,7 +2343,9 @@ void func_8005CB60(s32 playerId, s32 lapCount) {
+             }
+             *huhthedeuce += 1;
+             if (1) {}
+-            switch (*huhthedeuce) { /* switch 1; irregular */
++            // (update 9) the room's laps: the last lap's line = 3 (home), the one before = 2 (final lap), others = 1
++            switch (gNetLaps == 3 ? *huhthedeuce
++                    : *huhthedeuce >= gNetLaps ? 3 : *huhthedeuce == gNetLaps - 1 ? 2 : *huhthedeuce > 0 ? 1 : 0) {
+                 case 0:             /* switch 1 */
+                     break;
+                 case 1:                                   /* switch 1 */
+diff --git a/src/code_8006E9C0.c b/src/code_8006E9C0.c
+index 0ce0ee0..7a71a8c 100644
+--- a/src/code_8006E9C0.c
++++ b/src/code_8006E9C0.c
+@@ -33,6 +33,7 @@
+ #include "engine/editor/Editor.h"
+ #include "engine/tracks/Track.h"
+ #include "engine/sky/Sky.h"
++#include "port/net_bots.h"
+ 
+ void init_hud(void) {
+ 
+@@ -434,7 +435,7 @@ void func_8006FA94(void) {
+     gHUDDisable = D_8018D214;
+     D_801657AE = gHUDDisable;
+     D_8018D20C = 0;
+-    D_8018D320 = 3;
++    D_8018D320 = gNetLaps; // (update 9: the room's laps; 3 as before)
+     D_8018D2AC = 0;
+     D_8018D2BC = 0;
+     D_8018D2B4 = D_8018D2BC;
+diff --git a/src/main.c b/src/main.c
+index 121e9ad..6c462c3 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -39,6 +39,7 @@
+ #include "port/interpolation/FrameInterpolation.h"
+ #include "engine/wasm.h"
+ #include "port/Game.h"
++#include "port/net_bots.h"
+ #include "port/net8.h"
+ #include <stdio.h>
+ #include "code_80005FD0.h"
+@@ -117,7 +118,7 @@ s32 gNet8Auto = 0;
+ // everyone back to the room when the game would go back to its menus (port/net8.h)
+ s32 gNetStart = 0;       // 0 = off (the game as it was), 1 = waiting for the title screen to be set up, 2 = racing
+ s32 gNetStartSingle = 0; // one race only in the Grand Prix structure (own screens, or one racer)
+-static s32 sNetStart[16];
++static s32 sNetStart[20]; // (update 9: [14] AFK seconds, [15] computer players to add on a split screen, [16] laps)
+ static s32 sNetStartWait = 0;
+ static s32 sNetStartShown = 0;
+ void* gNet8Cameras[8];
+@@ -402,8 +403,8 @@ void net_ach_frame(void) {
+         return;
+     }
+     for (i = 0; i < 8; i++) {
+-        if (gPlayers[i].lapCount != 2) {
+-            if (gPlayers[i].lapCount < 2) {
++        if (gPlayers[i].lapCount != gNetLaps - 1) {
++            if (gPlayers[i].lapCount < gNetLaps - 1) {
+                 sAchWasFirst[i] = 0;
+                 sAchLostLead[i] = 0;
+             }
+@@ -424,7 +425,7 @@ void net_ach_finish(s32 i, s32 rank) {
+     s32 humans = net_ach_humans();
+     s32 firstHuman = 1;
+     for (j = 0; j < humans && j < 8; j++) {
+-        if (j != i && gPlayers[j].lapCount >= 3) {
++        if (j != i && gPlayers[j].lapCount >= gNetLaps) {
+             firstHuman = 0; // another person got home first
+         }
+     }
+@@ -569,6 +570,7 @@ void read_controllers(void) {
+         // the race's 8 pads; racer 1's also runs the menus (controller 1); controllers 2-4 stay empty
+         memcpy(&gNet8Pads[0], &gControllerPads[0], sizeof(OSContPad));
+         mk64_web_pads(gNet8Pads, sizeof(OSContPad), 8);
++        net_bots_pads(gNet8Pads, gNet8); // (update 9: AFK takeover: port/net_bots.c)
+         memset(gControllerPads, 0, sizeof(gControllerPads));
+         memcpy(&gControllerPads[0], &gNet8Pads[0], sizeof(OSContPad));
+         for (s32 i = 1; i < 8; i++) {
+@@ -576,6 +578,7 @@ void read_controllers(void) {
+         }
+     } else {
+         mk64_web_pads(gControllerPads, sizeof(OSContPad), 4); // online: the race's pads for this frame (mk64_web.cpp)
++        net_bots_pads(gControllerPads, 4); // (update 9: AFK takeover, computer players: port/net_bots.c)
+     }
+ #endif
+     update_controller(0);
+@@ -1058,11 +1061,21 @@ void race_logic_loop(void) {
+ static void net_start_race(void) {
+     s32 race = sNetStart[0], cc = sNetStart[1] & 3, cup = sNetStart[2] & 3, pos = sNetStart[3] & 3;
+     s32 players = gNet8 ? 1 : sNetStart[4];
++    s32 humans, bots;
+     s32 i;
+     void* cups[4] = { GetMushroomCup(), GetFlowerCup(), GetStarCup(), GetSpecialCup() };
+ 
+     if (players < 1) players = 1;
+     if (players > 4) players = 4;
++    // (update 9) computer players fill a split screen's VS race or Battle (2-4 racers); AFK takeover for everyone
++    humans = gNet8 ? gNet8 : players;
++    bots = (!gNet8 && (race == 1 || race == 2)) ? sNetStart[15] : 0;
++    if (bots < 0) bots = 0;
++    if (players + bots > 4) bots = 4 - players;
++    players += bots;
++    net_bots_setup(sNetStart[14], humans, humans + bots);
++    net_bots_local(sNetStart[17]);
++    net_bots_laps(gModeSelection == BATTLE ? 3 : sNetStart[16]);
+     gDemoMode = 0;
+     gDemoUseController = 0;
+     gPlayerCount = players;
+diff --git a/src/player_controller.c b/src/player_controller.c
+index 94132e0..acdc772 100644
+--- a/src/player_controller.c
++++ b/src/player_controller.c
+@@ -1,5 +1,6 @@
+ #include <libultraship.h>
+ #include "port/net8.h"
++#include "port/net_bots.h"
+ #include <macros.h>
+ #include <defines.h>
+ #include <mk64.h>
+@@ -426,7 +427,13 @@ void func_80028E70(Player* player, Camera* camera, s8 playerId, s8 screenId) {
+                 switch (gModeSelection) {
+                     case TIME_TRIALS:
+                     case VERSUS:
+-                        func_80028C44(player, camera, playerId, screenId);
++                        // (update 9: a taken-over racer or a computer player on a split screen: the game's own
++                        // computer driving, port/net_bots.c)
++                        if (net_bots_cpu_drive(playerId) && (player->type & PLAYER_CPU)) {
++                            func_80028864(player, camera, playerId, screenId);
++                        } else {
++                            func_80028C44(player, camera, playerId, screenId);
++                        }
+                         break;
+                     case BATTLE:
+                         func_80028D3C(player, camera, playerId, screenId);
+diff --git a/src/port/mk64_native.cpp b/src/port/mk64_native.cpp
+index c2e4f02..a793af3 100644
+--- a/src/port/mk64_native.cpp
++++ b/src/port/mk64_native.cpp
+@@ -226,6 +226,10 @@ extern "C" int mk64_web_start(int32_t* out) {
+         if (s.contains("chars") && s["chars"].is_array() && i < (int) s["chars"].size() && s["chars"][i].is_number_integer() && s["chars"][i].get<int>() >= 0) ch = s["chars"][i].get<int>();
+         out[6 + i] = ch;
+     }
++    out[14] = s.value("afk", 0);   // (update 9: AFK takeover seconds, computer players to add, laps; see mk64_web.cpp)
++    out[15] = s.value("bots", 0);
++    out[16] = s.value("laps", 0);
++    out[17] = s.value("local", 0);
+     return 1;
+ }
+ extern "C" void mk64_web_back(void) { if (gMk64Bridge) sendMsg('B', nullptr, 0); }
+diff --git a/src/port/mk64_web.cpp b/src/port/mk64_web.cpp
+index 3097ece..e2daf35 100644
+--- a/src/port/mk64_web.cpp
++++ b/src/port/mk64_web.cpp
+@@ -72,7 +72,8 @@ extern "C" void mk64_web_net8_init(void) {
+     if (gNet8) printf("[net8] %d racers online, this PC is racer %d (Player is %zu bytes)\n", gNet8, gNet8Local + 1, kPlayerSize);
+ }
+ 
+-// Online: the race the room picked, Module.mk64Start = { race, cc, cup, track, players, split, chars: [8] } (main.c
++// Online: the race the room picked, Module.mk64Start = { race, cc, cup, track, players, split, chars: [8], afk, bots,
++// laps } (main.c
+ // net_start_race), and Module.mk64Back(), called when the race is over and the game would go back to its menus
+ EM_JS(int, mk64_page_start, (int* out), {
+     const s = Module.mk64Start;
+@@ -81,6 +82,9 @@ EM_JS(int, mk64_page_start, (int* out), {
+     const v = [s.race, s.cc, s.cup, s.track, s.players, s.split];
+     for (let i = 0; i < 6; i++) HEAP32[o + i] = (v[i] | 0);
+     for (let i = 0; i < 8; i++) HEAP32[o + 6 + i] = (s.chars && s.chars[i] >= 0 ? s.chars[i] : i) | 0;
++    // (update 9) AFK takeover seconds (0 = off), computer players to add on a split screen, laps (0 = the game's 3)
++    HEAP32[o + 14] = (s.afk | 0); HEAP32[o + 15] = (s.bots | 0); HEAP32[o + 16] = (s.laps | 0);
++    HEAP32[o + 17] = typeof s.local === 'number' ? (s.local | 0) : 0;   // (this PC's controller, -1 watching: rear view)
+     return 1;
+ });
+ extern "C" int mk64_web_start(int* out) { return mk64_page_start(out); }
+diff --git a/src/port/net_bots.c b/src/port/net_bots.c
+new file mode 100644
+index 0000000..5aa404e
+--- /dev/null
++++ b/src/port/net_bots.c
+@@ -0,0 +1,353 @@
++// armeniabot online races (update 9, 2026-12-15): computer help for the room's races.
++//
++// - AFK takeover: a racer who has not touched their controller for the room's time (Module.mk64Start.afk seconds)
++//   is driven by the computer until they press something again. In a race the game's own computer driving takes
++//   over (PLAYER_CPU) and the racer's held item is used for them; in Battle a small battle driver (below) steers.
++// - Computer players on one split screen (Module.mk64Start.bots): VS races and Battle fill the empty screens up to
++//   4 racers. They are the game's own 2-4 player karts with no person behind them, driven the same way.
++//
++// Everything here runs on the race's pads and the game's own state only, before each frame, the same on every PC
++// (and again the same way when rollback runs frames again): no clock, no random numbers of its own, nothing drawn.
++// The idea comes from "Mario Kart 64 PC Ultimate" (Ricky Gameplays' SpaghettiKart fork); this code is our own.
++#include <libultraship.h>
++#include <macros.h>
++#include <defines.h>
++#include <common_structs.h>
++#include <string.h>
++#include "net_bots.h"
++#include "../main.h"
++
++extern Player gPlayers[];
++extern s32 gModeSelection;
++extern s32 gRaceState;
++extern s32 gGamestate;
++extern s32 gNet8;
++extern s16 gPlayerBalloonCount[];
++u16 atan2s(f32 x, f32 y);
++
++#define NB_MAX 8
++#define NB_DEBUG 0
++#include <stdio.h>
++
++s32 gNetLaps = 3;             // laps in each race (the room's Laps option; the game's own is 3)
++static s32 sAfkFrames = 0;   // 0 = no takeover
++static s32 sHumans = 0;      // racers with a person (0..sHumans-1)
++static s32 sTotal = 0;       // racers the pads drive (humans + computer players)
++static u16 sIdle[NB_MAX];    // frames with nothing pressed
++static u8 sAfk[NB_MAX];      // 1 = taken over now
++static u8 sCpuSet[NB_MAX];   // 1 = this file set PLAYER_CPU (to take it off again)
++static u16 sItemWait[NB_MAX];
++static u16 sStuck[NB_MAX];
++static u16 sBack[NB_MAX];
++static s16 sTarget[NB_MAX];
++static u16 sRetarget[NB_MAX];
++static f32 sLastX[NB_MAX], sLastZ[NB_MAX];
++static u32 sTick = 0;
++
++void net_bots_setup(s32 afkSeconds, s32 humans, s32 total) {
++    if (NB_DEBUG) printf("[bots] setup afk %d humans %d total %d\n", (int) afkSeconds, (int) humans, (int) total);
++    if (afkSeconds < 0) afkSeconds = 0;
++    if (afkSeconds > 120) afkSeconds = 120;
++    sAfkFrames = afkSeconds * 30;
++    if (humans < 0) humans = 0;
++    if (humans > NB_MAX) humans = NB_MAX;
++    if (total < humans) total = humans;
++    if (total > NB_MAX) total = NB_MAX;
++    sHumans = humans;
++    sTotal = total;
++    net_bots_reset();
++}
++
++void net_bots_laps(s32 laps) { gNetLaps = (laps >= 1 && laps <= 9) ? laps : 3; }
++
++void net_bots_reset(void) {
++    memset(sIdle, 0, sizeof sIdle);
++    memset(sAfk, 0, sizeof sAfk);
++    memset(sCpuSet, 0, sizeof sCpuSet);
++    memset(sItemWait, 0, sizeof sItemWait);
++    memset(sStuck, 0, sizeof sStuck);
++    memset(sBack, 0, sizeof sBack);
++    memset(sRetarget, 0, sizeof sRetarget);
++    for (s32 i = 0; i < NB_MAX; i++) sTarget[i] = -1;
++    sTick = 0;
++}
++
++s32 net_bots_on(void) { return sAfkFrames > 0 || sTotal > sHumans; }
++
++// Is this racer driven by the computer for us now (taken over, or a computer player)?
++s32 net_bots_driving(s32 i) {
++    if (i < 0 || i >= NB_MAX) return 0;
++    return sAfk[i] || (i >= sHumans && i < sTotal);
++}
++
++s32 net_bots_afk(s32 i) { return i >= 0 && i < NB_MAX && sAfk[i]; }
++
++// The game's own computer driving (PLAYER_CPU) for a taken-over racer in a race (not Battle: it has no paths)
++s32 net_bots_cpu_drive(s32 i) { return net_bots_driving(i) && gModeSelection != BATTLE; }
++
++static s32 nb_idle(const OSContPad* p) {
++    return p->button == 0 && p->stick_x > -16 && p->stick_x < 16 && p->stick_y > -16 && p->stick_y < 16;
++}
++
++static s32 nb_racing(void) { return gGamestate == RACING && gRaceState == RACE_IN_PROGRESS; }
++
++static void nb_cpu_on(s32 i) {
++    Player* pl = &gPlayers[i];
++    if (gModeSelection == BATTLE || !(pl->type & PLAYER_EXISTS) || (pl->type & PLAYER_CINEMATIC_MODE)) return;
++    if (!(pl->type & PLAYER_CPU)) {
++        pl->type |= PLAYER_CPU;
++        sCpuSet[i] = 1;
++    }
++}
++
++static void nb_cpu_off(s32 i) {
++    Player* pl = &gPlayers[i];
++    if (sCpuSet[i] && !(pl->type & PLAYER_CINEMATIC_MODE)) {   // (home: the game keeps driving it, as for everyone)
++        pl->type &= ~PLAYER_CPU;
++        pl->effects &= ~DRIFTING_EFFECT;
++    }
++    sCpuSet[i] = 0;
++}
++
++// A taken-over racer's item in a race: used a little while after it comes (the game's computer racers get their own
++// items another way, which the taken-over racer does not use: code_80005FD0.c cpu_use_item_strategy)
++static u16 nb_item_press(s32 i) {
++    Player* pl = &gPlayers[i];
++    if (pl->currentItemCopy == ITEM_NONE) {
++        sItemWait[i] = 0;
++        return 0;
++    }
++    sItemWait[i]++;
++    // 2.5 s after the roulette stops (it rolls about 2 s), then every half second until it is gone
++    if (sItemWait[i] >= 75 + 60 && ((sItemWait[i] - 135) % 15) == 0) return Z_TRIG;
++    return 0;
++}
++
++// ---- the floor ahead (Battle): the arena's own collision, read only (racing/collision.c spawn_actor_on_surface, without
++// its messages) ----
++extern CollisionTriangle* gCollisionMesh;
++extern u16* gCollisionIndices;
++extern CollisionGrid gCollisionGrid[];
++extern s16 gTrackMaxX, gTrackMinX, gTrackMaxZ, gTrackMinZ;
++s32 check_horizontally_colliding_with_triangle(f32 posX, f32 posZ, u16 index);
++f32 calculate_surface_height(f32 x, f32 y, f32 z, u16 index);
++f32 sins(u16);
++f32 coss(u16);
++
++static f32 nb_floor(f32 x, f32 y, f32 z) {
++    s32 lenX = gTrackMaxX - gTrackMinX, lenZ = gTrackMaxZ - gTrackMinZ;
++    s32 secX = lenX / GRID_SIZE, secZ = lenZ / GRID_SIZE;
++    s32 ix, iz, cell;
++    u16 n, k, at;
++    f32 best = -3000.0f, h;
++    if (secX <= 0 || secZ <= 0 || gCollisionMesh == NULL) return -3000.0f;
++    ix = (s32) ((x - gTrackMinX) / secX);
++    iz = (s32) ((z - gTrackMinZ) / secZ);
++    if (ix < 0 || iz < 0 || ix >= GRID_SIZE || iz >= GRID_SIZE) return -3000.0f;
++    cell = ix + iz * GRID_SIZE;
++    n = gCollisionGrid[cell].numTriangles;
++    at = gCollisionGrid[cell].triangle;
++    for (k = 0; k < n; k++, at++) {
++        u16 t = gCollisionIndices[at];
++        if ((gCollisionMesh[t].flags & FACING_Y_AXIS) && check_horizontally_colliding_with_triangle(x, z, t) == 1) {
++            h = calculate_surface_height(x, y, z, t);
++            if (h <= y && h > best) best = h;
++        }
++    }
++    return best;
++}
++
++// Is there floor to drive on along this heading (no hole, no edge)? (yaw as in Player.rotation[1])
++static s32 nb_safe_to(const Player* me, s16 yaw, s32 steps) {
++    f32 dx = -sins((u16) yaw), dz = coss((u16) yaw);
++    s32 step;
++    for (step = 1; step <= steps; step++) {
++        f32 r = 40.0f * step;
++        f32 h = nb_floor(me->pos[0] + dx * r, me->pos[1] + 40.0f, me->pos[2] + dz * r);
++        if (h < me->pos[1] - 45.0f) return 0;
++    }
++    return 1;
++}
++static s32 nb_safe(const Player* me, s16 yaw) {
++    return nb_safe_to(me, yaw, 4);
++}
++
++// ---- Battle: steer at the nearest rival who is still in, use items when they are ahead, back out of walls ----
++static s32 nb_in_battle(s32 j) {
++    const Player* p = &gPlayers[j];
++    return (p->type & PLAYER_EXISTS) && !(p->type & PLAYER_CINEMATIC_MODE) && gPlayerBalloonCount[j] >= 0;
++}
++
++static void nb_battle_pad(s32 i, OSContPad* pad) {
++    Player* me = &gPlayers[i];
++    s32 j, best = -1;
++    f32 bestD = 0.0f, dx, dz, d;
++    s16 want, diff;
++    s32 sx, danger;
++    u16 buttons = A_BUTTON;
++
++    pad->button = 0;
++    pad->stick_x = 0;
++    pad->stick_y = 0;
++    if (!nb_in_battle(i)) return;
++    // a rival: keep one for a while (no switching back and forth between two at the same distance)
++    if (sRetarget[i] > 0) sRetarget[i]--;
++    if (sTarget[i] >= 0 && (!nb_in_battle(sTarget[i]) || sTarget[i] == i)) sTarget[i] = -1;
++    if (sTarget[i] < 0 || sRetarget[i] == 0) {
++        for (j = 0; j < 4; j++) {
++            if (j == i || !nb_in_battle(j)) continue;
++            dx = gPlayers[j].pos[0] - me->pos[0];
++            dz = gPlayers[j].pos[2] - me->pos[2];
++            d = dx * dx + dz * dz;
++            if (best < 0 || d < bestD) { best = j; bestD = d; }
++        }
++        sTarget[i] = (s16) best;
++        sRetarget[i] = 90;
++    }
++    best = sTarget[i];
++    if (best < 0) return;
++    dx = gPlayers[best].pos[0] - me->pos[0];
++    dz = gPlayers[best].pos[2] - me->pos[2];
++    d = dx * dx + dz * dz;
++    want = (s16) -atan2s(dx, dz);
++    // around holes and over no edges: the nearest heading to the rival that has floor ahead (all the way round)
++    danger = 0;
++    if (!nb_safe(me, want)) {
++        s32 k;
++        s16 pick = want;
++        s32 found = 0;
++        for (k = 1; k <= 16 && !found; k++) {
++            if (nb_safe(me, (s16) (want + k * 0x0800))) { pick = (s16) (want + k * 0x0800); found = 1; }
++            else if (nb_safe(me, (s16) (want - k * 0x0800))) { pick = (s16) (want - k * 0x0800); found = 1; }
++        }
++        if (!found) {
++            // nothing safe far out: the nearest heading with floor just ahead
++            for (k = 0; k <= 16 && !found; k++) {
++                if (nb_safe_to(me, (s16) (want + k * 0x0800), 1)) { pick = (s16) (want + k * 0x0800); found = 1; }
++                else if (nb_safe_to(me, (s16) (want - k * 0x0800), 1)) { pick = (s16) (want - k * 0x0800); found = 1; }
++            }
++        }
++        want = pick;
++    }
++    // the way it faces, or the way it slides, runs off the floor: let go of the gas and brake while turning
++    if (!nb_safe_to(me, me->rotation[1], 3)) danger = 1;
++    {
++        f32 vx = me->velocity[0], vz = me->velocity[2];
++        if (vx * vx + vz * vz > 1.0f) {
++            s16 vyaw = (s16) -atan2s(vx, vz);
++            if (!nb_safe_to(me, vyaw, 2)) danger = 1;
++        }
++    }
++    diff = (s16) (want - me->rotation[1]);
++
++    // stuck (a wall, a block): it hardly moved for a second -> back up turning the other way for a moment
++    {
++        f32 mx = me->pos[0] - sLastX[i], mz = me->pos[2] - sLastZ[i];
++        if ((sTick % 15) == 0) {
++            if (mx * mx + mz * mz < 4.0f && sBack[i] == 0) {
++                if (++sStuck[i] >= 2) { sBack[i] = 24; sStuck[i] = 0; }
++            } else {
++                sStuck[i] = 0;
++            }
++            sLastX[i] = me->pos[0];
++            sLastZ[i] = me->pos[2];
++        }
++    }
++    if (sBack[i] > 0 && !nb_safe_to(me, (s16) (me->rotation[1] + 0x8000), 2)) sBack[i] = 0;   // (no backing off an edge)
++    if (sBack[i] > 0) {
++        sBack[i]--;
++        pad->button = B_BUTTON;
++        pad->stick_x = diff > 0 ? -70 : 70;   // (backing up: the other way)
++        return;
++    }
++
++    if (NB_DEBUG && (sTick % 30) == 0) printf("[bots] %d floor here %.1f y %.1f ahead %.1f %.1f %.1f\n", (int) i, nb_floor(me->pos[0], me->pos[1] + 40.0f, me->pos[2]), me->pos[1],
++        nb_floor(me->pos[0] - sins((u16) me->rotation[1]) * 55.0f, me->pos[1] + 40.0f, me->pos[2] + coss((u16) me->rotation[1]) * 55.0f),
++        nb_floor(me->pos[0] - sins((u16) me->rotation[1]) * 110.0f, me->pos[1] + 40.0f, me->pos[2] + coss((u16) me->rotation[1]) * 110.0f),
++        nb_floor(me->pos[0] - sins((u16) me->rotation[1]) * 165.0f, me->pos[1] + 40.0f, me->pos[2] + coss((u16) me->rotation[1]) * 165.0f));
++    if (NB_DEBUG && (sTick % 30) == 0) printf("[bots] %d tgt %d pos %.0f,%.0f rot %d want %d diff %d d %.0f back %d\n", (int) i, (int) best, me->pos[0], me->pos[2], (int) me->rotation[1], (int) want, (int) diff, d, (int) sBack[i]);
++    sx = (s32) diff / 64;   // (a positive yaw difference: stick right)
++    if (sx > 80) sx = 80;
++    if (sx < -80) sx = -80;
++    pad->stick_x = (s8) sx;
++    if (diff > 0x3000 || diff < -0x3000) buttons |= R_TRIG;   // (a hop into a tight turn)
++    if (danger) {
++        // an edge ahead: off the gas, brake, full lock toward the safe way
++        buttons = B_BUTTON;
++        pad->stick_x = diff > 0 ? 80 : -80;
++    }
++
++    // items: at a rival who is ahead and near, or after holding one a while (bananas and fake boxes go behind)
++    if (me->currentItemCopy != ITEM_NONE) {
++        sItemWait[i]++;
++        if (sItemWait[i] > 75 && (((diff < 0x0C00 && diff > -0x0C00) && d < 900.0f * 900.0f) || sItemWait[i] > 300) &&
++            (sItemWait[i] & 7) == 0) {
++            buttons |= Z_TRIG;
++        }
++    } else {
++        sItemWait[i] = 0;
++    }
++    pad->button = buttons;
++}
++
++// Before each frame: pads[0..count-1] are the race's pads (net8: racer i = pads[i]; split screen: controller i)
++void net_bots_pads(OSContPad* pads, s32 count) {
++    s32 i, n;
++    if (!net_bots_on()) return;
++    n = sTotal < count ? sTotal : count;
++    if (gGamestate != RACING) {
++        for (i = 0; i < NB_MAX; i++) { sIdle[i] = 0; sAfk[i] = 0; sCpuSet[i] = 0; }
++        return;
++    }
++    sTick++;
++    if (NB_DEBUG && (sTick % 60) == 1) printf("[bots] tick %u n %d humans %d total %d afk %d race %d mode %d\n", (unsigned) sTick, (int) n, (int) sHumans, (int) sTotal, (int) sAfkFrames, (int) gRaceState, (int) gModeSelection);
++    for (i = 0; i < n; i++) {
++        Player* pl = &gPlayers[i];
++        s32 person = i < sHumans;
++        if (person) {
++            if (nb_idle(&pads[i])) {
++                if (sIdle[i] < 0xFFFF) sIdle[i]++;
++            } else {
++                sIdle[i] = 0;
++                if (sAfk[i]) {   // back: the racer drives again from this frame
++                    sAfk[i] = 0;
++                    sItemWait[i] = 0;
++                    sBack[i] = 0;
++                    nb_cpu_off(i);
++                }
++            }
++            if (!sAfk[i] && sAfkFrames > 0 && sIdle[i] >= sAfkFrames && nb_racing() && (pl->type & PLAYER_EXISTS) &&
++                !(pl->type & PLAYER_CINEMATIC_MODE)) {
++                sAfk[i] = 1;
++                sItemWait[i] = 0;
++            }
++            if (!sAfk[i]) continue;
++        }
++        // driven by the computer: a taken-over racer, or a computer player on a split screen
++        if (gModeSelection == BATTLE) {
++            if (nb_racing()) nb_battle_pad(i, &pads[i]);
++            else memset(&pads[i], 0, 4);
++            continue;
++        }
++        if (gRaceState >= RACE_IN_PROGRESS) nb_cpu_on(i);
++        pads[i].button = nb_racing() ? nb_item_press(i) : 0;
++        pads[i].stick_x = 0;
++        pads[i].stick_y = 0;
++    }
++}
++
++// ---- rear view (drawing only: racing/skybox_and_splitscreen.c render_screens) ----
++extern struct Controller gControllers[];
++extern s32 gNet8Local;
++extern struct Controller* net8_controller(s32 playerId);
++static s32 sLocal = 0;   // this PC's racer on a split screen (-1: watching); net8 uses gNet8Local
++void net_bots_local(s32 controller) { sLocal = controller; }
++s32 net_rear_view_for(Player* player) {
++    s32 i = (s32) (player - gPlayers);
++    s32 me = gNet8 ? gNet8Local : sLocal;
++    struct Controller* c;
++    if (i < 0 || i >= NB_MAX || i != me || gGamestate != RACING || gRaceState != RACE_IN_PROGRESS) return 0;
++    if (player->type & PLAYER_CINEMATIC_MODE) return 0;
++    c = gNet8 ? net8_controller(i) : (i < 4 ? &gControllers[i] : NULL);
++    return c != NULL && (c->button & L_CBUTTONS) != 0;
++}
+diff --git a/src/port/net_bots.h b/src/port/net_bots.h
+new file mode 100644
+index 0000000..220f407
+--- /dev/null
++++ b/src/port/net_bots.h
+@@ -0,0 +1,19 @@
++#pragma once
++// armeniabot online races: AFK takeover and computer players on a split screen (net_bots.c)
++#ifdef __cplusplus
++extern "C" {
++#endif
++#include <libultraship.h>
++void net_bots_setup(s32 afkSeconds, s32 humans, s32 total);
++void net_bots_reset(void);
++s32 net_bots_on(void);
++s32 net_bots_driving(s32 i);
++s32 net_bots_afk(s32 i);
++s32 net_bots_cpu_drive(s32 i);
++void net_bots_pads(OSContPad* pads, s32 count);
++void net_bots_local(s32 controller);
++void net_bots_laps(s32 laps);
++extern s32 gNetLaps; // (update 9) laps in each race: 3 unless the room picked another number
++#ifdef __cplusplus
++}
++#endif
+diff --git a/src/racing/race_logic.c b/src/racing/race_logic.c
+index b68969e..9e37019 100644
+--- a/src/racing/race_logic.c
++++ b/src/racing/race_logic.c
+@@ -32,6 +32,7 @@ void net_ach_finish(s32 i, s32 rank);
+ void net_ach_battle(s32 winner);
+ #endif
+ #include "port/net8.h"
++#include "port/net_bots.h"
+ 
+ #pragma intrinsic(sqrtf)
+ 
+@@ -509,7 +510,7 @@ void func_8028EF28(void) {
+             gPlayers[i].lapCount++;
+ 
+             if ((gPlayers[i].type & PLAYER_HUMAN) != 0) {
+-                if (gPlayers[i].lapCount == 3) {
++                if (gPlayers[i].lapCount == gNetLaps) { // (update 9: the room's laps, 3 as before)
+                     func_8028EEF0(i);
+ 
+                     currentPosition = gPlayers[i].currentRank;
+@@ -598,7 +599,7 @@ void func_8028EF28(void) {
+                         }
+                     }
+ 
+-                } else if (gPlayers[i].lapCount == 2) {
++                } else if (gPlayers[i].lapCount == gNetLaps - 1 && gNetLaps > 1) {
+                     if ((gPlayers[i].type & PLAYER_INVISIBLE_OR_BOMB) != 0) {
+                         return;
+                     }
+@@ -612,7 +613,7 @@ void func_8028EF28(void) {
+                         func_800CA49C((u8) i); // online: each PC's final lap music comes with its own racer (sound only)
+                     }
+                 }
+-            } else if (gPlayers[i].lapCount == 3) {
++            } else if (gPlayers[i].lapCount == gNetLaps) {
+                 func_8028EEF0(i);
+                 if (gModeSelection == TIME_TRIALS) {
+                     func_80005AE8(player);
+diff --git a/src/racing/skybox_and_splitscreen.c b/src/racing/skybox_and_splitscreen.c
+index fba19a4..658fac4 100644
+--- a/src/racing/skybox_and_splitscreen.c
++++ b/src/racing/skybox_and_splitscreen.c
+@@ -612,7 +612,31 @@ void race_begin_viewport_4p(ScreenContext* screen) {
+     func_802A39E0(screen);
+ }
+ 
++static void render_screens_view(ScreenContext* screen, s32 mode, s32 someId, s32 playerId);
++
++// (armeniabot update 9) Rear view: while this PC's own racer holds C-left (keyboard F) in a race, its screen is drawn
++// looking backwards. Drawing only: the camera is mirrored across the kart for this one drawing and put back exactly
++// as it was (the race never sees it, so every PC's game stays the same).
++extern s32 net_rear_view_for(Player* player);
+ void render_screens(ScreenContext* screen, s32 mode, s32 someId, s32 playerId) {
++    Camera* camera = screen->camera;
++    Player* player = screen->player;
++    Camera saved;
++    if (camera == NULL || player == NULL || camera == screen->lookBehindCamera || !net_rear_view_for(player)) {
++        render_screens_view(screen, mode, someId, playerId);
++        return;
++    }
++    saved = *camera;
++    camera->pos[0] = 2.0f * player->pos[0] - saved.pos[0];
++    camera->pos[2] = 2.0f * player->pos[2] - saved.pos[2];
++    camera->lookAt[0] = 2.0f * player->pos[0] - saved.lookAt[0];
++    camera->lookAt[2] = 2.0f * player->pos[2] - saved.lookAt[2];
++    camera->rot[1] = (s16) (saved.rot[1] + 0x8000);
++    render_screens_view(screen, mode, someId, playerId);
++    *camera = saved;
++}
++
++static void render_screens_view(ScreenContext* screen, s32 mode, s32 someId, s32 playerId) {
+     Mat4 matrix;
+     Camera* camera = screen->camera;
+     s32 screenId = screen - gScreenContexts;
+diff --git a/src/render_objects.c b/src/render_objects.c
+index c48e02a..783196d 100644
+--- a/src/render_objects.c
++++ b/src/render_objects.c
+@@ -52,6 +52,7 @@
+ 
+ #include "port/interpolation/FrameInterpolation.h"
+ #include "assets/textures/tracks/sherbet_land/sherbet_land_data.h"
++#include "port/net_bots.h"
+ 
+ Lights1 D_800E45C0[] = {
+     gdSPDefLights1(100, 0, 0, 100, 0, 0, 0, -120, 0),
+@@ -2628,9 +2629,39 @@ void func_8004E6C4(s32 playerId) {
+     }
+ }
+ 
++// (update 9) the room's laps when they are not 3: the game's lap pictures only say 1/3, 2/3, 3/3, so the count is
++// drawn with the TIME digits and the lap counter's own "/"
++static void draw_lap_count_digits(s32 x, s32 y, s32 lap, s32 wide) {
++    s32 shown = lap + 1;
++    if (shown > gNetLaps) shown = gNetLaps;
++    if (shown < 1) shown = 1;
++    gSPDisplayList(gDisplayListHead++, D_0D008108);
++    gSPDisplayList(gDisplayListHead++, D_0D007EF8);
++    gDPSetAlphaCompare(gDisplayListHead++, G_AC_THRESHOLD);
++    load_texture_block_rgba16_mirror((u8*) common_texture_hud_normal_digit, 104, 16);
++    if (wide) {
++        func_8004BA98_wide(x, y, 8, 16, shown * 8, 0, 0);
++        func_8004BA98_wide(x + 18, y, 8, 16, gNetLaps * 8, 0, 0);
++    } else {
++        func_8004BA98(x, y, 8, 16, shown * 8, 0, 0);
++        func_8004BA98(x + 18, y, 8, 16, gNetLaps * 8, 0, 0);
++    }
++    load_texture_block_rgba16_mirror((u8*) common_texture_hud_123, 32, 8);
++    if (wide) {
++        func_8004BA98_wide(x + 9, y + 4, 8, 8, 24, 0, 0);
++    } else {
++        func_8004BA98(x + 9, y + 4, 8, 8, 24, 0, 0);
++    }
++    gSPDisplayList(gDisplayListHead++, D_0D007EB8);
++}
++
+ void draw_simplified_lap_count(s32 playerId) {
+     draw_hud_2d_texture_32x8((s32) playerHUD[playerId].lapX, playerHUD[playerId].lapY + 3,
+                              (u8*) common_texture_hud_lap);
++    if (gNetLaps != 3) {
++        draw_lap_count_digits(playerHUD[playerId].lapX + 0x0E, playerHUD[playerId].lapY - 8, playerHUD[playerId].alsoLapCount, 0);   // (where the 32x16 picture sits: it is drawn centred)
++        return;
++    }
+     draw_hud_2d_texture_32x16(playerHUD[playerId].lapX + 0x1C, (s32) playerHUD[playerId].lapY,
+                               (u8*) gHudLapTextures[playerHUD[playerId].alsoLapCount]);
+ }
+@@ -2639,7 +2670,7 @@ void func_8004E800(s32 playerId) {
+     // @port: Tag the transform.
+     FrameInterpolation_RecordOpenChild("Player place HUD", playerId);
+     if (playerHUD[playerId].unk_81 != 0) {
+-        if (playerHUD[playerId].lapCount != 3) {
++        if (playerHUD[playerId].lapCount != D_8018D320) {
+             func_8004A384(playerHUD[playerId].rankX + playerHUD[playerId].slideRankX,
+                           playerHUD[playerId].rankY + playerHUD[playerId].slideRankY, 0U,
+                           playerHUD[playerId].rankScaling, 0x000000FF, D_800E55F8[D_8018CF98[playerId]], 0, 0x000000FF,
+@@ -2660,7 +2691,7 @@ void func_8004E800(s32 playerId) {
+ void func_8004E998(s32 playerId) {
+     if (playerHUD[playerId].unk_81 != 0) {
+         FrameInterpolation_RecordOpenChild("Player place HUD2", playerId);
+-        if (playerHUD[playerId].lapCount != 3) {
++        if (playerHUD[playerId].lapCount != D_8018D320) {
+             func_8004A384(playerHUD[playerId].rankX + playerHUD[playerId].slideRankX,
+                           playerHUD[playerId].rankY + playerHUD[playerId].slideRankY, 0U,
+                           playerHUD[playerId].rankScaling, 0x000000FF,
+@@ -2698,6 +2729,7 @@ void func_8004EB38(s32 playerId) {
+     if ((u8) temp_s0->unk_7E != 0) {
+         func_8004C9D8_wide((s32) temp_s0->lapAfterImage1X, temp_s0->lapY + 3, 0x00000080, (u8*) common_texture_hud_lap,
+                            0x00000020, 8, 0x00000020, 8);
++        if (gNetLaps == 3) // (update 9: the n/3 picture only for 3 laps)
+         func_8004C9D8_wide(temp_s0->lapAfterImage1X + 0x1C, (s32) temp_s0->lapY, 0x00000080,
+                            (u8*) gHudLapTextures[temp_s0->alsoLapCount], 0x00000020, 0x00000010, 0x00000020,
+                            0x00000010);
+@@ -2705,6 +2737,7 @@ void func_8004EB38(s32 playerId) {
+     if ((u8) temp_s0->unk_7F != 0) {
+         func_8004C9D8_wide((s32) temp_s0->lapAfterImage2X, temp_s0->lapY + 3, 0x00000050, (u8*) common_texture_hud_lap,
+                            0x00000020, 8, 0x00000020, 8);
++        if (gNetLaps == 3) // (update 9: the n/3 picture only for 3 laps)
+         func_8004C9D8_wide(temp_s0->lapAfterImage2X + 0x1C, (s32) temp_s0->lapY, 0x00000050,
+                            (u8*) gHudLapTextures[temp_s0->alsoLapCount], 0x00000020, 0x00000010, 0x00000020,
+                            0x00000010);
+@@ -2992,7 +3025,7 @@ void render_hud_timer(s32 playerId) {
+     if ((gModeSelection != 2) && (gModeSelection != 3)) {
+         if (D_8018D320 == playerHUD[playerId].lapCount) {
+             if (D_8015F890 == 0) {
+-                for (var_s0 = 0; var_s0 < 3; var_s0++) {
++                for (var_s0 = 0; var_s0 < 3 && var_s0 < D_8018D320; var_s0++) { // (update 9: fewer than 3 laps)
+                     if (D_80165658[var_s0] == 0) {
+                         print_timer(playerHUD[playerId].lapCompletionTimeXs[var_s0],
+                                     playerHUD[playerId].timerY + (var_s0 * 0x10),
+@@ -3033,6 +3066,10 @@ void render_hud_timer(s32 playerId) {
+ }
+ 
+ void draw_lap_count(s16 lapX, s16 lapY, s8 lap) {
++    if (gNetLaps != 3) {
++        draw_lap_count_digits(lapX, lapY - 4, lap, 1);
++        return;
++    }
+     gSPDisplayList(gDisplayListHead++, D_0D008108);
+     gSPDisplayList(gDisplayListHead++, D_0D007EF8);
+     gDPSetAlphaCompare(gDisplayListHead++, G_AC_THRESHOLD);
+@@ -3374,7 +3411,7 @@ void func_80050E34(s32 playerId, s32 arg1) {
+     }
+ 
+     FrameInterpolation_RecordOpenChild("progress_portraits", TAG_PORTRAITS( ((playerId & 0x7) << 8) |  ((characterId & 0x7) << 5) | (objectIndex & 0x1F) ));
+-    if ((IsYoshiValley()) && (lapCount < 3)) {
++    if ((IsYoshiValley()) && (lapCount < gNetLaps)) {
+         gSPDisplayList(gDisplayListHead++, D_0D007DB8);
+         gDPLoadTLUT_pal256(gDisplayListHead++, common_tlut_portrait_bomb_kart_and_question_mark);
+         rsp_load_texture(common_texture_portrait_question_mark, 0x00000020, 0x00000020);
