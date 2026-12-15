@@ -108,8 +108,11 @@ if (info && location.origin === info.server) {
       on: fn => { if (typeof fn === 'function') { khListeners.clear(); khListeners.add(fn); } },   // (one KH page at a time: a reloaded page's takes over)
       off: fn => khListeners.delete(fn)
     },
+    // (2026-12-15) who's online, for the tray menu: [{ id, name, game, gameTitle }]
+    friends: list => ipcRenderer.send('native:friends', Array.isArray(list) ? JSON.parse(JSON.stringify(list.slice(0, 50))) : []),
     // the tray menu (build 21, setting trayOnClose): fn({ cmd: 'play', id }) opens that game, fn({ cmd: 'settings' })
-    // the SETTINGS box; asks made before the page was ready come once it listens
+    // the SETTINGS box, fn({ cmd: 'friends' }) the friends panel, fn({ cmd: 'downloads' }) DOWNLOADS (2026-12-15);
+    // asks made before the page was ready come once it listens
     onCommand: fn => { if (typeof fn === 'function') { cmdListener = fn; cmdGive(); } },
     // the window's full screen (F11 / Alt+Enter do the same): isOn(), toggle(on?) (build 8)
     fullscreen: {

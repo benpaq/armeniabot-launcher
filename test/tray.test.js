@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { createRecent, MAX } = require('../src/recent');
-const { createTray, menuTemplate } = require('../src/tray');
+const { createTray, menuTemplate, cleanFriends } = require('../src/tray');
 
 test('recent games: newest first, at most five, kept between runs, titles and pictures kept', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'abrec-'));
@@ -37,12 +37,28 @@ test('tray menu: recent games first (with "&" kept), then Library, ROMs folder, 
   const t = menuTemplate({ recent: [{ id: 'kh', title: 'Kingdom Hearts & co' }, { id: 'crystal', title: 'Procedural Crystal' }],
     running: id => id === 'crystal', act: (a, id) => acts.push([a, id]) });
   assert.deepStrictEqual(t.map(i => i.type === 'separator' ? '-' : i.label),
-    ['Kingdom Hearts && co', 'Procedural Crystal', '-', 'Library', 'ROMs folder', '-', 'Settings', 'Check for updates', '-', 'Exit armeniabot Activities']);
+    ['Kingdom Hearts && co', 'Procedural Crystal', '-', 'Library', 'Downloads', 'ROMs folder', '-', 'Settings', 'Check for updates', '-', 'Exit armeniabot Activities']);
   assert.strictEqual(t[1].sublabel, 'Playing');
   for (const i of t) if (i.click) i.click();
-  assert.deepStrictEqual(acts, [['play', 'kh'], ['play', 'crystal'], ['library', undefined], ['roms', undefined], ['settings', undefined], ['update', undefined], ['quit', undefined]]);
+  assert.deepStrictEqual(acts, [['play', 'kh'], ['play', 'crystal'], ['library', undefined], ['downloads', undefined], ['roms', undefined], ['settings', undefined], ['update', undefined], ['quit', undefined]]);
   // nothing played yet: no games and no line above Library
   assert.strictEqual(menuTemplate({ recent: [], act: () => {} })[0].label, 'Library');
+});
+
+test('tray menu: friends online (2026-12-15) in a submenu above Library, at most 8 named, a click opens the friends panel', () => {
+  const acts = [];
+  const friends = cleanFriends([{ name: 'David', game: 'crystal', gameTitle: 'Procedural Crystal' }, { name: 'Ani & co', game: '' }, { name: '' }, null, 'x',
+    ...Array.from({ length: 9 }, (_, i) => ({ name: `F${i}` }))]);
+  assert.strictEqual(friends.length, 11);
+  const t = menuTemplate({ recent: [], friends, act: a => acts.push(a) });
+  assert.strictEqual(t[0].label, 'Friends online (11)');
+  assert.deepStrictEqual(t[0].submenu.slice(0, 2).map(i => i.label), ['David: playing Procedural Crystal', 'Ani && co: in the library']);
+  assert.strictEqual(t[0].submenu.length, 9);
+  assert.strictEqual(t[0].submenu[8].label, 'and 3 more');
+  t[0].submenu[0].click();
+  assert.deepStrictEqual(acts, ['friends']);
+  assert.strictEqual(t[1].type, 'separator');
+  assert.strictEqual(t[2].label, 'Library');
 });
 
 test('tray: only while the setting is on; a click opens the library; the menu follows the recent games', () => {
@@ -67,6 +83,9 @@ test('tray: only while the setting is on; a click opens the library; the menu fo
   list = [{ id: 'kh', title: 'KH' }, ...list];
   tray.draw();
   assert.deepStrictEqual(made[0].menu.slice(0, 2).map(i => i.label), ['KH', 'Armeniamon Daily']);
+  tray.friends([{ name: 'David', game: 'kh', gameTitle: 'KH' }]);
+  assert.strictEqual(made[0].tip, 'armeniabot Activities: 1 friend online');
+  assert.strictEqual(made[0].menu.find(i => i.submenu).label, 'Friends online (1)');
   tray.tell('Still running', 'In the tray');
   assert.strictEqual(made[0].balloon.title, 'Still running');
   tray.set(true);                      // (on already: still one icon)

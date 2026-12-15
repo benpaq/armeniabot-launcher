@@ -16,10 +16,13 @@
 //   sims2Browser     The Sims 2 plays as its browser version, not the copy made on this PC (2026-12-14, native/sims2.js)
 //   kartBrowser      Mario Kart: Double Dash!! plays as its browser version, not the PC copy built from the disc (2026-12-14)
 //   trayOnClose      closing the window keeps the app in the taskbar's tray, like Steam (build 21, tray.js); off: it quits
+//   openAtLogin      the app starts when you sign in to Windows (2026-12-15, library idea 12)
+//   startMinimized   started with Windows: it opens minimized, or only in the tray when trayOnClose is on
+//   autoLaunchLast   on start, the game you played last opens by itself
 const fs = require('fs');
 const path = require('path');
 
-const DEFAULTS = Object.freeze({ showUnported: true, desktopShortcut: true, richPresence: true, crystalBrowser: false, creatorBrowser: false, boundlessBrowser: false, waddleBrowser: false, belthasarBrowser: false, rogueBrowser: false, fusionBrowser: false, quest64Browser: false, nookBrowser: false, mk64Browser: false, sims2Browser: false, kartBrowser: false, trayOnClose: false });
+const DEFAULTS = Object.freeze({ showUnported: true, desktopShortcut: true, richPresence: true, crystalBrowser: false, creatorBrowser: false, boundlessBrowser: false, waddleBrowser: false, belthasarBrowser: false, rogueBrowser: false, fusionBrowser: false, quest64Browser: false, nookBrowser: false, mk64Browser: false, sims2Browser: false, kartBrowser: false, trayOnClose: false, openAtLogin: false, startMinimized: false, autoLaunchLast: false });
 
 function clean(o) {
   const out = { ...DEFAULTS };
