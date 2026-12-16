@@ -111,6 +111,18 @@
       if (window.upd.fit) window.upd.fit(need);
     }
     if (window.upd) window.upd.on(show);
+    // (2026-12-16, Steam Deck) a controller works here too: A = the gold button (or OK), B = LATER / close
+    let padPrev = {};
+    (function pad() {
+      requestAnimationFrame(pad);
+      let pads = [];
+      try { pads = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(Boolean); } catch { return; }
+      const now = { a: false, b: false };
+      for (const gp of pads) { now.a = now.a || !!(gp.buttons[0] && gp.buttons[0].pressed); now.b = now.b || !!(gp.buttons[1] && gp.buttons[1].pressed); }
+      if (now.a && !padPrev.a) { if (!$('go').hidden) send('go'); else if (!$('no').hidden) send('no'); else if (!$('x').hidden) send('no'); }
+      if (now.b && !padPrev.b && (!$('no').hidden || !$('x').hidden)) send('no');
+      padPrev = now;
+    })();
   </script>
 </body>
 </html>

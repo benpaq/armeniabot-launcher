@@ -43,7 +43,8 @@ function nativeRoot(app) {
 const engineDir = (app, eng, name, src) => (eng ? eng.dirOf(name) : path.join(nativeRoot(app), src));
 function loveExe(app, eng) {
   if (process.env.ARMENIABOT_LOVE) return process.env.ARMENIABOT_LOVE;
-  return path.join(engineDir(app, eng, 'love', 'love'), process.platform === 'win32' ? 'love.exe' : 'love');
+  // (Linux, 2026-12-16: LÖVE's own AppImage, unpacked; its AppRun finds its libraries beside it)
+  return path.join(engineDir(app, eng, 'love', 'love'), process.platform === 'win32' ? 'love.exe' : 'AppRun');
 }
 
 // Ruffle, the Flash player Club Penguin runs on (its desktop program; ARMENIABOT_RUFFLE for one somewhere else)

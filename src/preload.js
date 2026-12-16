@@ -6,6 +6,26 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const info = ipcRenderer.sendSync('native:info');   // { app, version, build, server, games, romFolder }
 
+// (2026-12-16, the Steam Deck build) Big Picture, the library's controller view (web/bigpic.js on the bot), is where
+// the app starts on a Steam Deck: the first time on a Deck, and always in Steam's Gaming Mode. The library opens it
+// by itself when this is '1' (main.js bigSetup), the same as when it was left on.
+if (info && info.steamDeck && info.steamDeck.bigPicture && location.origin === info.server) {
+  try {
+    const k = 'armeniamon:bigPicture';
+    if (info.steamDeck.always || localStorage.getItem(k) === null) localStorage.setItem(k, '1');
+  } catch { /* no storage */ }
+}
+// (Gaming Mode) a text box picked by the controller or the touch screen: Steam's on-screen keyboard, also on
+// Discord's sign-in page (main.js native:keyboard)
+if (info && info.steamDeck && info.steamDeck.gamingMode) {
+  const TYPING = /^(text|search|email|password|url|tel|number)$/i;
+  addEventListener('focusin', e => {
+    const t = e.target;
+    if (!e.isTrusted || !t) return;
+    if ((t.tagName === 'INPUT' && TYPING.test(t.type || 'text')) || t.tagName === 'TEXTAREA' || t.isContentEditable) ipcRenderer.send('native:keyboard');
+  }, true);
+}
+
 if (info && location.origin === info.server) {
   let games = info.games || {};                       // id -> { ported, builtin, online, installed, update, busy, progress, size, error, rom }
   const listeners = new Set();
@@ -38,6 +58,10 @@ if (info && location.origin === info.server) {
     version: info.version,
     build: info.build,
     platform: process.platform,
+    // (2026-12-16) the Steam Deck build: { deck, gamingMode, model, bigPicture, always } on Linux, else null (deck.js)
+    steamDeck: info.steamDeck ? JSON.parse(JSON.stringify(info.steamDeck)) : null,
+    // (2026-12-16) Linux with Steam: Add to Steam now (steam.js; the app asks first in its own small window)
+    addToSteam: () => ipcRenderer.invoke('native:steam'),
     // a game is ready in the app (ported); every other game says "Not available yet"
     has: id => !!(games[String(id)] && games[String(id)].ported),
     // { ported, builtin, online, installed, update, busy, progress (0..1), size (bytes), error, rom, native }

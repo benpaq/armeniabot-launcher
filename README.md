@@ -1,6 +1,6 @@
 # armeniabot Activities (PC app)
 
-The armeniabot Activities game library as a Windows app. It looks and works like the library in Discord and at
+The armeniabot Activities game library as a Windows app, and as a Linux AppImage made for the Steam Deck. It looks and works like the library in Discord and at
 play.armeniabot.com, because it shows that same library page from the bot.
 
 ## How it fits together
@@ -127,6 +127,41 @@ library marks every game **PORT** (gold) or **WEB** (blue) under its cover and i
   `.z64` / `.n64` / `.v64` or inside a `.zip`). Logs: `%APPDATA%\armeniabot Activities\native\quest64\quest64-native.log`.
   Tests: `test/quest64.test.js` (a made-up cartridge on the real core) and `scripts/q64-smoke.js` (the real preload in
   an Electron window; CI runs it on Windows). Switch: `quest64Browser`.
+
+## Steam Deck and Linux (2026-12-16)
+
+The same app for the Steam Deck, and any 64-bit Linux: one AppImage, `armeniabot-Activities-SteamDeck.AppImage`,
+built by `.github/workflows/linux.yml` (Ubuntu 22.04, so any Deck's glibc is new enough) and added to every
+`build-<n>` release next to the Windows installer (build.yml's `publish-linux` job).
+
+- **Getting it on a Deck:** Desktop Mode, download the AppImage, right-click > Properties > "Is executable" (or
+  `chmod +x`), open it. It asks to **Add to Steam** (`src/steam.js`): it copies itself to
+  `~/Applications/armeniabot-Activities.AppImage`, adds a non-Steam game to every Steam account's
+  `userdata/<id>/config/shortcuts.vdf` (binary KeyValues; the old file is kept once as `shortcuts.vdf.armeniabot-backup`),
+  puts its cover, wide picture, hero banner and logo in `config/grid/` (`src/steam/`, drawn by `scripts/steam-art.py`)
+  and a desktop menu entry. Steam reads shortcuts when it starts, so it offers to restart Steam. "Later" asks again a
+  week on; `--add-to-steam` asks now.
+- **Deck and Gaming Mode** (`src/deck.js`): a Deck is Valve's "Jupiter" (LCD) or "Galileo" (OLED) board, or
+  `SteamDeck=1`; Gaming Mode is gamescope (`SteamGamepadUI=1`, `XDG_CURRENT_DESKTOP=gamescope`). There the library opens
+  full screen, in **Big Picture** (the bot's `web/bigpic.js`; the preload sets `armeniamon:bigPicture`: every start in
+  Gaming Mode, the first start on a Deck), Chromium draws through X11, the tray is off, and a text box picked with the
+  controller or the touch screen opens Steam's keyboard (`steam://open/keyboard`). The library is told it's a computer
+  (`?platform=desktop`), not a phone. The app's own small window (updates, Add to Steam) takes A / B. Try it all on
+  a normal PC with `ARMENIABOT_DECK=1 ARMENIABOT_GAMING_MODE=1`.
+- **Ports on Linux:** the engines have Linux versions (`LINUX` in `src/native/engines.js`): LÖVE 11.5's own
+  AppImage, unpacked (`scripts/fetch-love.js` on Linux; the app runs its `AppRun`) for Procedural Crystal, Custom
+  Emerald, Pokémon Boundless and Gold Guy Drop; Ruffle's Linux build for Club Penguin; Quest 64's emulator built for
+  Linux (`native/quest64/src/build-linux.sh`, Mesa's EGL instead of ANGLE). PokéRogue's window port needs nothing.
+  Chrono Trigger, Infinite Fusion, Mario Kart 64, Animal Crossing, KH 358/2 Days, The Sims 2 and Mario Kart: Double
+  Dash!! have only Windows programs, so on Linux they play their WEB version (and SETTINGS shows no switch for them).
+  The Linux engine zips are their own `engine-<name>-<version>` releases (a different version from Windows' files).
+- **The AppImage's own variables** (`APPDIR`, `APPIMAGE`, its lib folder in `LD_LIBRARY_PATH`...) are taken out of the
+  environment before any game starts (`deck.cleanEnv`).
+- **Updates:** the updater downloads the release's AppImage beside the running one, checks it's a Linux program of
+  the right size, swaps it in with one rename and starts again from it (`updater.js`). A copy that isn't an
+  AppImage (`npm start`) isn't offered updates.
+- **Discord rich presence** also finds Flathub's Discord, its Snap and Vesktop (their pipes live in their own folders).
+- **Building it here:** `node scripts/fetch-love.js && node scripts/fetch-ruffle.js && native/quest64/src/build-linux.sh native/quest64/bin && npm run build:linux`.
 
 ## Releases and updates
 

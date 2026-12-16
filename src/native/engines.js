@@ -32,6 +32,24 @@ const ENGINES = {
   mingw: { src: 'mingw', title: 'The compiler for The Sims 2', include: /./, needs: ['mingw.json', 'bin/clang.exe', 'bin/ld.lld.exe'], games: ['sims2'] },
   sims2: { src: 'sims2', title: 'The Sims 2\'s PC runtime', include: /./, needs: ['sims2-native.json', 'lib/libsims2rt.a', 'recomp/xbe_recomp.exe'], games: ['sims2'] }
 };
+// (2026-12-16, the Steam Deck build) what each engine is on Linux: its own files, or null where there is no Linux
+// version (those games then play their WEB version in the Linux app). LÖVE is LÖVE 11.5's own Linux AppImage,
+// unpacked (scripts/fetch-love.js); Ruffle its Linux build (scripts/fetch-ruffle.js); Quest 64's emulator built for
+// Linux (native/quest64/src/build-linux.sh).
+const LINUX = {
+  love: { include: /^(AppRun|bin\/love|lib\/.+|share\/.+|license\.txt)$/, needs: ['AppRun', 'bin/love'] },
+  ruffle: { include: /^ruffle$|^LICENSE\.md$/, needs: ['ruffle'] },
+  q64: { include: /^bin\/[^/]+\.so$/, needs: ['bin/libq64host.so', 'bin/mupen64plus_next_libretro.so'] },
+  nook: null, mk64: null, kart: null, kh: null, mingw: null, sims2: null
+};
+// an engine's files on this kind of computer ('win32' or 'linux'): { src, title, include, needs, games }, or null
+function spec(name, platform = process.platform) {
+  const e = ENGINES[name];
+  if (!e) return null;
+  if (platform !== 'linux') return e;
+  const l = LINUX[name];
+  return l ? { ...e, ...l } : null;
+}
 const VERSION = /^[a-f0-9]{12}$/;
 const URL_OK = /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/;
 
@@ -75,7 +93,8 @@ function unzip(zipPath, dest) {
           const ws = fs.createWriteStream(full);
           rs.on('error', reject);
           ws.on('error', reject);
-          ws.on('finish', () => { n++; zip.readEntry(); });
+          // (Linux: every file may be a program or a library; zips keep no modes, so they are all made runnable)
+          ws.on('finish', () => { if (process.platform !== 'win32') { try { fs.chmodSync(full, 0o755); } catch { /* fine */ } } n++; zip.readEntry(); });
           rs.pipe(ws);
         });
       });
@@ -190,4 +209,4 @@ function createEngines({ dir, net, manifest, packaged, repoNative, resourcesNati
   return { where, dirOf, ready, possible, ensure, ensureFor, stateFor, forGame, manifest: () => wanted };
 }
 
-module.exports = { ENGINES, forGame, cleanManifest, createEngines, safeRel, unzip };
+module.exports = { ENGINES, LINUX, spec, forGame, cleanManifest, createEngines, safeRel, unzip };

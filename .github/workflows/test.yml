@@ -1,4 +1,4 @@
-# Pull requests: the tests on GitHub's Windows machines, with LÖVE 11.5 for the native ports (test/native-love.test.js
+# Pull requests: the tests on GitHub's Windows machines (and the Linux / Steam Deck build: linux.yml), with LÖVE 11.5 for the native ports (test/native-love.test.js
 # runs the app's native layer on the real love.exe). Nothing is built or published here.
 name: Test
 on:
@@ -59,3 +59,6 @@ jobs:
         run: npm test
       - name: Quest 64's emulator in a real app window (ANGLE)
         run: npx electron scripts/q64-smoke.js
+  # (2026-12-16) the Linux / Steam Deck build: its tests, the AppImage, and the AppImage started for real (nothing published)
+  linux:
+    uses: ./.github/workflows/linux.yml

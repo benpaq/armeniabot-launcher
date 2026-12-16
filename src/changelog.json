@@ -1,6 +1,12 @@
 {
   "about": "What each build of the app brought, in plain words. Shown once after an update (changelog.js): every build newer than the one this PC had. Add the next build's entry here with its changes.",
   "builds": {
+    "48": [
+      "New: armeniabot Activities for the Steam Deck (and any 64-bit Linux): one AppImage file, armeniabot-Activities-SteamDeck.AppImage, in every build's release next to the Windows installer. It updates itself like the Windows app.",
+      "On a Steam Deck it opens full screen in Big Picture, so the controller works from the start. In Gaming Mode, picking a text box (like Discord's sign-in) brings up Steam's on-screen keyboard.",
+      "The first time you open it in Desktop Mode it offers to add itself to Steam, with its own gold guy cover, banner and logo, so it opens from Gaming Mode like any game.",
+      "Procedural Crystal, Custom Emerald, Pokémon Boundless, Gold Guy Drop, Club Penguin, PokéRogue and Quest 64 run as Linux PORTS on the Deck. The other games play their WEB version there for now."
+    ],
     "47": [
       "Mario Kart 64's PC version gets update 9 like the browser one: races of 1 to 9 laps, AFK takeover (the computer drives your kart when you stop touching the controller), computer players to fill a split screen VS race or Battle, and holding C-left to look behind you."
     ],

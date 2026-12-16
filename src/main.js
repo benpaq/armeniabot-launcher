@@ -8,10 +8,10 @@
 // (packs.json, packs.js); the page (web/main.js on the bot) shows "Not available yet" on the rest, and INSTALL /
 // UNINSTALL on the ones that are (a game's own files then come from this PC: serve()). The player's ROMs go in
 // Documents\armeniabot Activities\ROMs (local.js), where the games can read them.
-const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, net, powerMonitor, protocol, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, net, powerMonitor, protocol, screen, session, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { SERVER, RELEASES_REPO, SETUP_FILE, SIGN_IN_HOSTS, CATALOG_URL, ROM_FOLDER_NAME } = require('./config');
+const { SERVER, RELEASES_REPO, SETUP_FILE, LINUX_FILE, SIGN_IN_HOSTS, CATALOG_URL, ROM_FOLDER_NAME } = require('./config');
 const { createUpdater } = require('./updater');
 const { createPacks } = require('./packs');
 const { fileResponse, createRoms } = require('./local');
@@ -25,10 +25,19 @@ const { createRecent } = require('./recent');
 const { createTray } = require('./tray');
 const { createAppLog, createWatch } = require('./applog');
 const { startupPlan, loginItem } = require('./startup');
+const deck = require('./deck');
+const steam = require('./steam');
 
 const BUILD = (() => { try { return Number(require('./build.json').build) || 0; } catch { return 0; } })();
 const PORTED = (() => { try { return require('./ported.json'); } catch { return { games: {} }; } })();
 const SERVER_ORIGIN = new URL(SERVER).origin;
+// (2026-12-16) the Linux build is an AppImage, made for the Steam Deck (deck.js): its own path (for updates and Add to
+// Steam), taken out of the environment the games start with; and whether this is a Deck / Steam's Gaming Mode
+const APPIMAGE = process.platform === 'linux' ? deck.cleanEnv() : '';
+const DECK = deck.detect();
+const DPLAN = deck.plan(DECK);
+// (gamescope, Gaming Mode's screen, takes X11 windows; its own Wayland isn't for apps)
+if (DPLAN.x11) app.commandLine.appendSwitch('ozone-platform', 'x11');
 
 app.setAppUserModelId('com.armeniabot.activities');
 // one app at a time: opening it again brings the open one forward
@@ -49,7 +58,7 @@ async function withEngine(id) {
   if (!native || !native.needsEngine(id)) return;
   engineFor = id;
   engineShow(id);
-  try { await native.prepare(id); } finally { engineFor = ''; if (engineWin) engineWin.close(); }
+  try { await native.prepare(id); } finally { engineFor = ''; if (engineWin) engineWin.close('engine'); }
 }
 // (build 21) a tray menu's ask for the library page, given to it once it's loaded (native:info / native:command)
 let pendingCmd = null;
@@ -90,8 +99,11 @@ function offline(why) {
 function createWindow() {
   const st = loadState();
   const b = st.bounds || {};
+  // (Linux / Steam Deck: a first window that fits the screen; the Deck's is 1280 x 800)
+  let w0 = 1360, h0 = 860;
+  if (DECK.linux) { try { const wa = screen.getPrimaryDisplay().workAreaSize; w0 = Math.min(w0, wa.width); h0 = Math.min(h0, wa.height); } catch { /* fine */ } }
   win = new BrowserWindow({
-    width: b.width || 1360, height: b.height || 860, x: b.x, y: b.y,
+    width: b.width || w0, height: b.height || h0, x: b.x, y: b.y,
     minWidth: 900, minHeight: 600,
     title: 'armeniabot Activities',
     icon: path.join(__dirname, 'icon.png'),
@@ -111,7 +123,8 @@ function createWindow() {
     }
   });
   if (st.max) win.maximize();
-  if (st.full) win.setFullScreen(true);
+  // (Steam Deck: full screen in Gaming Mode always, and the first time on a Deck's own screen; deck.js)
+  if (st.full || DECK.gamingMode || (DPLAN.fullScreen && st.full === undefined)) win.setFullScreen(true);
   win.once('ready-to-show', () => {
     // (2026-12-15) started with Windows and "start minimized" on: minimized on the taskbar, or only the tray icon
     const how = startShow;
@@ -197,7 +210,7 @@ function createWindow() {
 
   // (build 21) a tray menu's ask, for a page that loaded before it could take it from native:info
   wc.on('did-finish-load', () => { if (pendingCmd && isServer(wc.getURL())) { wc.send('native:command', pendingCmd); pendingCmd = null; } });
-  win.loadURL(SERVER + '/');
+  win.loadURL(SERVER + (DECK.deck || DECK.gamingMode ? '/?platform=desktop' : '/'));
   return win;
 }
 
@@ -237,18 +250,45 @@ function permissions() {
   s.setPermissionCheckHandler((wc, perm, origin) => isServer(origin) && ALLOWED.has(perm));
 }
 
+// (2026-12-16) the settings the library's SETTINGS box shows: on Linux not the Windows-only ones (start with Windows,
+// the desktop shortcut), not the tray in Gaming Mode, and no "play the WEB version" switch for a game that has no
+// Linux port (it plays its web version there anyway)
+const WINDOWS_ONLY = ['openAtLogin', 'startMinimized', 'desktopShortcut'];
+function pageSettings(all) {
+  if (!DECK.linux || !all) return all;
+  const out = { ...all };
+  for (const k of WINDOWS_ONLY) delete out[k];
+  if (DECK.gamingMode) delete out.trayOnClose;
+  for (const k of Object.keys(out)) {
+    const m = /^(.+)Browser$/.exec(k);
+    if (m && native && !native.has(m[1])) delete out[k];
+  }
+  return out;
+}
+
 ipcMain.on('native:info', e => {
   const command = fromLibrary(e) && pendingCmd ? pendingCmd : null;
   if (command) pendingCmd = null;
   e.returnValue = { app: 'armeniabot Activities', version: app.getVersion(), build: BUILD, server: SERVER_ORIGIN, command,
     games: packs ? packs.all() : {}, romFolder: roms ? roms.folder : '',
-    settings: settings ? settings.all() : {}, fullscreen: !!(win && !win.isDestroyed() && win.isFullScreen()) };
+    settings: settings ? pageSettings(settings.all()) : {}, fullscreen: !!(win && !win.isDestroyed() && win.isFullScreen()),
+    // (2026-12-16) the Steam Deck build (deck.js): the page starts in Big Picture there, and a text box picked with
+    // the controller opens Steam's keyboard in Gaming Mode
+    steamDeck: DECK.linux ? { deck: DECK.deck, gamingMode: DECK.gamingMode, model: DECK.model, bigPicture: DPLAN.bigPicture, always: DECK.gamingMode } : null };
+});
+// (2026-12-16) Steam's Gaming Mode: a text box was picked (by the controller or the touch screen) and there's no
+// keyboard, so Steam's own on-screen keyboard comes up (at most once a second)
+let keyboardAt = 0;
+ipcMain.on('native:keyboard', () => {
+  if (!DPLAN.keyboard || Date.now() - keyboardAt < 1000) return;
+  keyboardAt = Date.now();
+  shell.openExternal('steam://open/keyboard').catch(err => alog.write('[deck] keyboard:', err.message));
 });
 ipcMain.on('native:open', (e, url) => { if (fromLibrary(e)) openOutside(url); });
 // the app's settings (settings.js) and full screen, from the library's buttons
 ipcMain.handle('native:settings', (e, key, value) => {
   if (!fromLibrary(e)) return null;
-  return key === undefined ? settings.all() : settings.set(String(key), value);
+  return pageSettings(key === undefined ? settings.all() : settings.set(String(key), value));
 });
 // what the library has open, for Discord's rich presence (presence.js): { id, title, details, state, image, icon }
 const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
@@ -358,7 +398,8 @@ Menu.setApplicationMenu(null);
 app.on('second-instance', () => showLibrary());
 
 // ---- (build 21) the tray: closing the window keeps the app running there, like Steam (setting trayOnClose)
-const trayOn = () => !!(settings && settings.get('trayOnClose') && tray && tray.on());
+// (Gaming Mode has no tray: an app hidden there would look to Steam like a game still running)
+const trayOn = () => !!(!DECK.gamingMode && settings && settings.get('trayOnClose') && tray && tray.on());
 function showLibrary(cmd) {
   if (cmd) pendingCmd = cmd;
   if (!win || win.isDestroyed()) { createWindow(); return; }      // (the new page asks for pendingCmd itself)
@@ -425,13 +466,44 @@ function trayAct(what, id) {
   else if (what === 'quit') app.quit();
 }
 
+// ---- (2026-12-16) Add to Steam (steam.js): asked in the app's own small window (updatewin.js)
+const STEAM_ASKED = () => path.join(app.getPath('userData'), 'steam-asked.json');
+async function offerSteam(ui, now = false) {
+  if (!DECK.linux) return { state: 'not-linux' };
+  if (!APPIMAGE) return { state: 'no-appimage' };
+  if (!steam.hasSteam()) return { state: 'no-steam' };
+  const target = path.join(app.getPath('home'), 'Applications', steam.FILE);
+  if (!now && steam.added({ exe: target })) return { state: 'added' };
+  let asked = {};
+  try { asked = JSON.parse(fs.readFileSync(STEAM_ASKED(), 'utf8')); } catch { /* never */ }
+  if (!now && asked.at && Date.now() - asked.at < 7 * 24 * 3600 * 1000) return { state: 'later' };
+  const yes = await ui.choose({ kicker: DECK.deck ? 'Steam Deck' : 'Steam', title: 'Add armeniabot Activities to Steam?',
+    sub: 'It goes in your Steam library as a game, with its own pictures, so you can open it from Gaming Mode with the controller. '
+      + `The app is kept in your Applications folder (${target.replace(app.getPath('home'), '~')}).`,
+    go: 'ADD TO STEAM', no: 'LATER' });
+  try { fs.writeFileSync(STEAM_ASKED(), JSON.stringify({ at: Date.now(), yes })); } catch { /* fine */ }
+  if (!yes) return { state: 'later' };
+  let r;
+  try { r = steam.addToSteam({ appImage: APPIMAGE, art: path.join(__dirname, 'steam'), log: (...a) => alog.write(...a) }); } catch (err) {
+    alog.write('[steam] add:', err.message);
+    await ui.info('warn', 'Couldn\'t add it to Steam', err.message, 'app', 'Steam');
+    return { state: 'error', error: err.message };
+  }
+  if (r.running) {
+    const restart = await ui.choose({ kicker: 'Added to Steam', title: 'Restart Steam to see it',
+      sub: 'Steam shows new games after it starts again. Restart it now? (Or switch to Gaming Mode later: it restarts then.)', go: 'RESTART STEAM', no: 'LATER' });
+    if (restart) steam.restartSteam({ log: (...a) => alog.write(...a) });
+  } else await ui.info('info', 'Added to Steam', 'It\'s in your Steam library as armeniabot Activities. Open it from Gaming Mode like any game.', 'app', 'Steam');
+  return { state: 'added', ...r };
+}
+
 app.whenReady().then(() => {
   alog = createAppLog(app.getPath('userData'));
   const gpu = app.getGPUFeatureStatus() || {};
   alog.write('[app] start, build', String(BUILD), 'Electron', process.versions.electron, 'graphics', gpu.gpu_compositing || '?', 'webgl', gpu.webgl || '?');
   watchApp();
   settings = createSettings(app.getPath('userData'), all => {
-    if (win && !win.isDestroyed()) win.webContents.send('native:settings', all);
+    if (win && !win.isDestroyed()) win.webContents.send('native:settings', pageSettings(all));
     if (presence) presence.refresh();
     if (packs) sendGames();          // (a game's "browser version" setting changes how it runs)
     if (tray) tray.set(!!all.trayOnClose);
@@ -497,6 +569,17 @@ app.whenReady().then(() => {
   }, 15000);
   serve();
   permissions();
+  // (2026-12-16) on a Steam Deck the library is told it's a computer, not a phone (its touch screen can look like
+  // one), also after the sign-in comes back to the plain address
+  if (DECK.deck || DECK.gamingMode) {
+    session.defaultSession.webRequest.onBeforeRequest({ urls: [SERVER_ORIGIN + '/*'] }, (d, done) => {
+      try {
+        const u = new URL(d.url);
+        if (d.resourceType === 'mainFrame' && u.pathname === '/' && !u.searchParams.has('platform')) { u.searchParams.set('platform', 'desktop'); return done({ redirectURL: u.toString() }); }
+      } catch { /* fine */ }
+      done({});
+    });
+  }
   // (2026-12-15) started with Windows / the last game straight away (startup.js)
   const plan = startupPlan({ argv: process.argv, settings: settings.all(), recent: recent.all() });
   alog.write('[app] start plan:', plan.show, plan.play || '-');
@@ -525,6 +608,8 @@ app.whenReady().then(() => {
   const fresh = whatsNew({ dir: app.getPath('userData'), build: BUILD, log: require('./changelog.json') });
   if (fresh && win) win.webContents.once('did-finish-load', () => setTimeout(() => updWin.changes(fresh).catch(() => {}), 1200));
   updater = createUpdater({ app, dialog, net, getWindow: () => win, ownBuild: BUILD, repo: RELEASES_REPO, file: SETUP_FILE,
+    // (2026-12-16) the Linux build replaces its own AppImage (updater.js)
+    appImage: APPIMAGE, linuxFile: LINUX_FILE,
     // (2026-12-11) this app's runtime key (scripts/runtime-key.js): a release with a small update for it sends only that
     runtimeKey: (() => { try { return app.isPackaged ? fs.readFileSync(path.join(process.resourcesPath, 'runtime.txt'), 'utf8').trim() : ''; } catch { return ''; } })(),
     // benpaq 2026-12-05: "an option to disable a desktop shortcut upon each update"
@@ -535,6 +620,15 @@ app.whenReady().then(() => {
     ui: updWin });
   ipcMain.handle('native:update', e => (isServer(e.senderFrame && e.senderFrame.url) ? updater.check(true) : null));
   updater.start();
+  // (2026-12-16) Linux with Steam: "Add to Steam" (steam.js), offered once the library is up, and again a week after
+  // "Later"; --add-to-steam asks now, whatever was said before
+  if (DECK.linux) ipcMain.handle('native:steam', async e => (fromLibrary(e) ? offerSteam(updWin, true) : null));
+  if (DECK.linux) alog.write('[deck]', JSON.stringify(DECK), APPIMAGE ? 'AppImage' : 'not an AppImage');
+  if (DPLAN.offerSteam && win) {
+    // (dom-ready: did-finish-load waits for every picture, and one slow cover can hold it back for minutes)
+    win.webContents.once('dom-ready', () => setTimeout(() => offerSteam(updWin, process.argv.includes('--add-to-steam'))
+      .then(r => alog.write('[steam] offer:', r.state), err => alog.write('[steam]', err.message)), fresh ? 9000 : 2500));
+  }
 });
 
 // (in the tray, the app stays without a window: build 21)

@@ -15,6 +15,10 @@ function pipePaths() {
   if (process.platform === 'win32') return Array.from({ length: 10 }, (_, i) => `\\\\?\\pipe\\discord-ipc-${i}`);
   const dirs = [process.env.XDG_RUNTIME_DIR, process.env.TMPDIR, process.env.TMP, process.env.TEMP, os.tmpdir(), '/tmp'].filter(Boolean);
   const out = [];
+  // (2026-12-16, Steam Deck) Discord from Flathub (how a Deck usually gets it), its Snap, and Vesktop keep the pipe in
+  // a folder of their own under XDG_RUNTIME_DIR
+  const run = process.env.XDG_RUNTIME_DIR;
+  if (run) for (const sub of ['app/com.discordapp.Discord', 'app/com.discordapp.DiscordCanary', 'snap.discord', '.flatpak/dev.vencord.Vesktop/xdg-run', 'app/dev.vencord.Vesktop']) dirs.push(path.join(run, sub));
   for (const d of [...new Set(dirs)]) for (let i = 0; i < 10; i++) out.push(path.join(d, `discord-ipc-${i}`));
   return out;
 }

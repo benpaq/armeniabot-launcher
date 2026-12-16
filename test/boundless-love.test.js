@@ -13,7 +13,7 @@ const { createBoundless } = require('../src/native/boundless');
 const { sha20 } = require('../src/native/gamefiles');
 
 const ROOT = path.join(__dirname, '..');
-const LOVE = process.env.ARMENIABOT_LOVE || path.join(ROOT, 'native', 'love', process.platform === 'win32' ? 'love.exe' : 'love');
+const LOVE = process.env.ARMENIABOT_LOVE || path.join(ROOT, 'native', 'love', process.platform === 'win32' ? 'love.exe' : 'AppRun');
 const noScreen = process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
 
 test('Boundless on the real LÖVE: a restart by itself brings the window back, full screen again', { skip: (!fs.existsSync(LOVE) && 'no LÖVE here') || (noScreen && 'no screen') }, async (t) => {

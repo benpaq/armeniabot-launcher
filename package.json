@@ -11,7 +11,8 @@
     "test": "node --test test/*.test.js",
     "build:dir": "electron-builder --win dir --x64 --publish never",
     "fetch-love": "node scripts/fetch-love.js",
-    "fetch-ruffle": "node scripts/fetch-ruffle.js"
+    "fetch-ruffle": "node scripts/fetch-ruffle.js",
+    "build:linux": "electron-builder --linux AppImage --x64 --publish never"
   },
   "devDependencies": {
     "electron": "45.6.1",
@@ -83,7 +84,27 @@
         "from": "native/fusion",
         "to": "native/fusion"
       }
-    ]
+    ],
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "Game",
+      "executableName": "armeniabot-activities",
+      "artifactName": "armeniabot-Activities-SteamDeck.AppImage",
+      "synopsis": "The armeniabot game library (Steam Deck / Linux)",
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "armeniabot Activities"
+        }
+      }
+    }
   },
   "dependencies": {
     "koffi": "^3.4.1",
