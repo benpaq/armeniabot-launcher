@@ -57,6 +57,13 @@ jobs:
   # The Sims 2's compiler + runtime (sims2-native.yml; built on Linux, kept in the cache until native/sims2-src changes)
   sims2:
     uses: ./.github/workflows/sims2-native.yml
+  # (2026-12-16) the Linux build for the Steam Deck: tested, its engines published, the AppImage kept for publish-linux
+  linux:
+    uses: ./.github/workflows/linux.yml
+    with:
+      publish: true
+    secrets:
+      RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
   build:
     needs: [q64core, nook, mk64, kh, sims2]
     runs-on: windows-latest
@@ -187,3 +194,24 @@ jobs:
             dist/armeniabot-Activities-Setup-Full.exe
             dist/armeniabot-Activities-Update-${{ steps.runtime.outputs.key }}.exe
             dist/armeniabot-Activities-app.7z
+  # (2026-12-16) the Steam Deck AppImage joins this build's release once the Windows build has made it (a failed Linux
+  # build doesn't hold the Windows one back: that release just has no AppImage, and Linux apps see nothing new)
+  publish-linux:
+    needs: [build, linux]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Is the releases token set?
+        id: token
+        env:
+          T: ${{ secrets.RELEASES_TOKEN }}
+        run: if [ -n "$T" ]; then echo "set=yes" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/download-artifact@v4
+        if: steps.token.outputs.set == 'yes'
+        with:
+          name: appimage
+          path: dist
+      - name: Add the AppImage to build-${{ github.run_number }}
+        if: steps.token.outputs.set == 'yes'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: gh release upload "build-${{ github.run_number }}" dist/armeniabot-Activities-SteamDeck.AppImage --repo "$RELEASES_REPO" --clobber

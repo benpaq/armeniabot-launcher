@@ -8,6 +8,8 @@ const SERVER = (process.env.ARMENIABOT_SERVER || 'https://play.armeniabot.com').
 // New builds of the app: GitHub releases of the public releases-only repo (the source repo is private).
 const RELEASES_REPO = process.env.ARMENIABOT_RELEASES_REPO || 'benpaq/armeniabot-launcher-releases';
 const SETUP_FILE = 'armeniabot-Activities-Setup.exe';
+// (2026-12-16) the Linux build, made for the Steam Deck: one AppImage, which also updates itself (updater.js)
+const LINUX_FILE = 'armeniabot-Activities-SteamDeck.AppImage';
 
 // The games ready in the app (and their downloads): packs.json on the releases repo's main branch (packs.js).
 const CATALOG_URL = process.env.ARMENIABOT_CATALOG || `https://raw.githubusercontent.com/${RELEASES_REPO}/main/packs.json`;
@@ -19,4 +21,4 @@ const ROM_FOLDER_NAME = 'ROMs';
 // Every other link opens in the computer's own browser.
 const SIGN_IN_HOSTS = [/^discord\.com$/, /^(.+\.)?discord\.com$/, /^(.+\.)?discordapp\.com$/, /^(.+\.)?hcaptcha\.com$/];
 
-module.exports = { SERVER, RELEASES_REPO, SETUP_FILE, SIGN_IN_HOSTS, CATALOG_URL, ROM_FOLDER_NAME };
+module.exports = { SERVER, RELEASES_REPO, SETUP_FILE, LINUX_FILE, SIGN_IN_HOSTS, CATALOG_URL, ROM_FOLDER_NAME };

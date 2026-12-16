@@ -9,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { ENGINES } = require('../src/native/engines');
+const { ENGINES, spec } = require('../src/native/engines');
 
 const NATIVE = path.join(__dirname, '..', 'native');
 const out = process.argv[2];
@@ -46,7 +46,11 @@ async function main() {
   fs.mkdirSync(out, { recursive: true });
   const manifest = {};
   const upload = [];
-  for (const [name, e] of Object.entries(ENGINES)) {
+  // (2026-12-16) this computer's kind of engine: the Windows build zips Windows programs, the Linux (Steam Deck)
+  // build Linux ones (engines.js LINUX); each kind's zip has its own version, so both sit on the releases repo side by side
+  for (const name of Object.keys(ENGINES)) {
+    const e = spec(name, process.env.ENGINES_PLATFORM || process.platform);
+    if (!e) { console.log(`${name}: no version for this platform, left out`); continue; }
     const root = path.join(NATIVE, e.src);
     if (!fs.existsSync(root)) { console.log(`${name}: not in native/${e.src}, left out`); continue; }
     const list = files(root, e.include);

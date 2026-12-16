@@ -12,7 +12,7 @@ const crypto = require('crypto');
 const { createCrystal } = require('../src/native/crystal');
 
 const ROOT = path.join(__dirname, '..');
-const LOVE = process.env.ARMENIABOT_LOVE || path.join(ROOT, 'native', 'love', process.platform === 'win32' ? 'love.exe' : 'love');
+const LOVE = process.env.ARMENIABOT_LOVE || path.join(ROOT, 'native', 'love', process.platform === 'win32' ? 'love.exe' : 'AppRun');
 
 test('native layer on the real LÖVE: start files in, save up, achievement out, START > QUIT', { skip: !fs.existsSync(LOVE) && 'no LÖVE here' }, async () => {
   const files = ['conf.lua', 'main.lua'].map(n => [n, fs.readFileSync(path.join(__dirname, 'fixtures', 'love-game', n))]);
