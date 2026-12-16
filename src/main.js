@@ -18,6 +18,7 @@ const { fileResponse, createRoms } = require('./local');
 const { createSettings } = require('./settings');
 const { createPresence } = require('./presence');
 const { createUpdateWindow } = require('./updatewin');
+const { setupScreenShare } = require('./screenshare');
 const { whatsNew } = require('./changelog');
 const { tidyDesktop } = require('./shortcut');
 const { createNative } = require('./native/host');
@@ -243,7 +244,7 @@ function sendGames() {
 const fromLibrary = e => isServer(e.senderFrame && e.senderFrame.url);
 
 // ---- what the page may ask for: only the library's own page, and only what games use
-const ALLOWED = new Set(['fullscreen', 'pointerLock', 'keyboardLock', 'media', 'clipboard-sanitized-write', 'clipboard-read', 'midi', 'idle-detection', 'window-management']);
+const ALLOWED = new Set(['fullscreen', 'pointerLock', 'keyboardLock', 'media', 'clipboard-sanitized-write', 'clipboard-read', 'midi', 'idle-detection', 'window-management', 'display-capture']);
 function permissions() {
   const s = session.defaultSession;
   s.setPermissionRequestHandler((wc, perm, done, details) => done(isServer(details.requestingUrl || wc.getURL()) && ALLOWED.has(perm)));
@@ -569,6 +570,8 @@ app.whenReady().then(() => {
   }, 15000);
   serve();
   permissions();
+  // (2026-12-16) a page's "share your screen" (Armiinia Home's theater): the app's own picker (screenshare.js)
+  setupScreenShare({ isServer, getParent: () => win, icon: path.join(__dirname, 'icon.png'), log: m => alog.write(m) });
   // (2026-12-16) on a Steam Deck the library is told it's a computer, not a phone (its touch screen can look like
   // one), also after the sign-in comes back to the plain address
   if (DECK.deck || DECK.gamingMode) {
