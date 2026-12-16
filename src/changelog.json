@@ -182,6 +182,9 @@
     ],
     "43": [
       "Custom Emerald: an entrance intro can have its own sound, and its maker picks when it plays: together with the Pokémon's entrance and cry, or before it comes out."
+    ],
+    "49": [
+      "Screen sharing: Armiinia Home's theater can share your screen or a window from the app, picked in the app's own picker, with \"Share sound too\" on Windows."
     ]
   }
 }

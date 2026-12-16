@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; font-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+  <title>Share your screen</title>
+  <!-- the app's screen share picker (screenshare.js), in the library's look like the update window -->
+  <style>
+    @font-face { font-family: Figtree; src: url(fonts/Figtree.ttf) format('truetype'); font-weight: 300 900; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #121926; }
+    body { font-family: Figtree, 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; color: #e8edf3; -webkit-user-select: none; user-select: none; }
+    .card { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 20px 22px 18px;
+      background: radial-gradient(120% 90% at 100% 0%, #16344a 0%, rgba(22, 52, 74, 0) 55%), #121926; border: 1px solid #2a3550; -webkit-app-region: drag; }
+    .kicker { font-size: 11px; font-weight: 800; letter-spacing: .14em; color: #3fb6ef; text-transform: uppercase; }
+    h1 { margin: 2px 0 12px; font-size: 21px; font-weight: 800; }
+    .x { position: absolute; top: 12px; right: 12px; width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; color: #8f9bb0; font: inherit; font-size: 20px; cursor: pointer; -webkit-app-region: no-drag; }
+    .x:hover { background: #1f2940; color: #e8edf3; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 12px; -webkit-app-region: no-drag; }
+    .tabs button { border: 1px solid #2a3550; background: #1a2233; color: #aab5c8; font: 800 13px Figtree, sans-serif; padding: 6px 14px; border-radius: 99px; cursor: pointer; }
+    .tabs button.on { background: linear-gradient(#5fd0ff, #1597e0); border-color: #7fdcff; color: #fff; }
+    .grid { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-content: start; padding: 2px; -webkit-app-region: no-drag; }
+    .grid::-webkit-scrollbar { width: 8px; } .grid::-webkit-scrollbar-thumb { background: #33415f; border-radius: 99px; }
+    .src { border: 2px solid transparent; border-radius: 12px; background: #1a2233; padding: 8px; cursor: pointer; text-align: left; color: inherit; font: inherit; }
+    .src:hover { background: #1f2940; }
+    .src.sel { border-color: #3fb6ef; box-shadow: 0 0 0 3px rgba(63, 182, 239, .25); }
+    .src .pic { aspect-ratio: 16 / 9; border-radius: 8px; background: #0c111b center / contain no-repeat; }
+    .src .nm { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .src .nm img { width: 16px; height: 16px; flex: none; }
+    .none { grid-column: 1 / -1; color: #8f9bb0; font-size: 14px; padding: 30px 0; text-align: center; }
+    .foot { display: flex; align-items: center; gap: 10px; margin-top: 14px; -webkit-app-region: no-drag; }
+    .foot label { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 700; color: #c9d2e0; cursor: pointer; }
+    .foot input { width: 16px; height: 16px; accent-color: #3fb6ef; }
+    .grow { flex: 1; }
+    .btn { border: 0; border-radius: 10px; padding: 10px 20px; font: 800 14px Figtree, sans-serif; cursor: pointer; }
+    .btn.go { background: linear-gradient(#5ad682, #3fae63); color: #fff; }
+    .btn.go:disabled { opacity: .45; cursor: default; }
+    .btn.no { background: #1f2940; color: #c9d2e0; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <button class="x" type="button" title="Cancel">×</button>
+    <div class="kicker">Armiinia Home theater</div>
+    <h1>Share your screen</h1>
+    <div class="tabs"><button type="button" data-t="screen" class="on">Screens</button><button type="button" data-t="window">Windows</button></div>
+    <div class="grid"></div>
+    <div class="foot">
+      <label class="snd"><input type="checkbox" checked> Share sound too</label>
+      <div class="grow"></div>
+      <button class="btn no" type="button">Cancel</button>
+      <button class="btn go" type="button" disabled>Share</button>
+    </div>
+  </div>
+  <script>
+    const $ = s => document.querySelector(s), grid = $('.grid'), go = $('.btn.go');
+    let list = [], tab = 'screen', sel = null;
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    function paint() {
+      document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
+      const show = list.filter(s => (tab === 'screen') === s.screen);
+      grid.innerHTML = show.length ? show.map(s => `<button type="button" class="src${s.id === sel ? ' sel' : ''}" data-id="${esc(s.id)}"><div class="pic" style="background-image:url('${s.thumb}')"></div><div class="nm">${s.icon ? `<img src="${s.icon}" alt="">` : ''}${esc(s.name)}</div></button>`).join('')
+        : `<div class="none">${tab === 'screen' ? 'No screens found.' : 'No windows to share.'}</div>`;
+      go.disabled = !sel;
+    }
+    grid.addEventListener('click', e => { const b = e.target.closest('.src'); if (b) { sel = b.dataset.id; paint(); } });
+    grid.addEventListener('dblclick', e => { const b = e.target.closest('.src'); if (b) share.pick(b.dataset.id, $('.snd input').checked); });
+    document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.t; paint(); });
+    go.onclick = () => sel && share.pick(sel, $('.snd input').checked);
+    $('.btn.no').onclick = $('.x').onclick = () => share.cancel();
+    addEventListener('keydown', e => { if (e.key === 'Escape') share.cancel(); if (e.key === 'Enter' && sel) share.pick(sel, $('.snd input').checked); });
+    share.on(l => {
+      list = l.sources || [];
+      if (!l.audioOk) $('.snd').style.display = 'none';
+      const first = list.find(s => s.screen); sel = first ? first.id : (list[0] && list[0].id) || null;
+      paint();
+    });
+  </script>
+</body>
+</html>
