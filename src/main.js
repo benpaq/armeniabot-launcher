@@ -20,6 +20,7 @@ const { createPresence } = require('./presence');
 const { createUpdateWindow } = require('./updatewin');
 const { setupScreenShare } = require('./screenshare');
 const { createAdblock } = require('./adblock');
+const { createProjector } = require('./projector');
 const { whatsNew } = require('./changelog');
 const { tidyDesktop } = require('./shortcut');
 const { createNative } = require('./native/host');
@@ -46,7 +47,7 @@ app.setAppUserModelId('com.armeniabot.activities');
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 
 let win = null;
-let packs = null, roms = null, settings = null, presence = null, native = null, recent = null, tray = null, updater = null, adblock = null;
+let packs = null, roms = null, settings = null, presence = null, native = null, recent = null, tray = null, updater = null, adblock = null, projector = null;
 // (2026-12-11) the small window that shows a game's engine downloading on its first start (updatewin.js)
 let engineWin = null, engineFor = '';
 function engineShow(id) {
@@ -304,6 +305,12 @@ ipcMain.on('native:presence', (e, g) => {
 ipcMain.handle('native:presence-status', e => (fromLibrary(e) && presence ? presence.state() : null));
 // (2026-12-15) who's online, from the library's friends panel: the tray menu lists them
 ipcMain.on('native:friends', (e, list) => { if (fromLibrary(e) && tray) tray.friends(list); });
+ipcMain.on('native:projector', (e, what, arg) => {
+  if (!fromLibrary(e) || !projector) return;
+  if (what === 'start') projector.start(String(arg || ''));
+  else if (what === 'sync') projector.sync(arg);
+  else if (what === 'stop') projector.stop('the page let go');
+});
 // the bot's Discord application id (its /config.json, the same one the library signs in with)
 let clientIdAsk = null;
 function clientId() {
@@ -573,7 +580,9 @@ app.whenReady().then(() => {
   serve();
   permissions();
   // (2026-12-16) a page's "share your screen" (Armiinia Home's theater): the app's own picker (screenshare.js)
-  setupScreenShare({ isServer, getParent: () => win, icon: path.join(__dirname, 'icon.png'), log: m => alog.write(m) });
+  // (2026-12-16) the Theater's projector for players inside Discord (projector.js): its window records itself
+  projector = createProjector({ BrowserWindow, ipcMain, isServer, log: (...a) => alog.write(...a) });
+  setupScreenShare({ isServer, getParent: () => win, icon: path.join(__dirname, 'icon.png'), log: m => alog.write(m), projector });
   // ONE onBeforeRequest listener (Electron keeps only the last one a session is given):
   // (2026-12-16) on a Steam Deck the library is told it's a computer, not a phone (its touch screen can look like
   // one), also after the sign-in comes back to the plain address; and ads in videos are blocked (adblock.js)
