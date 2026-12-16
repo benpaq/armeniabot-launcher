@@ -185,6 +185,9 @@
     ],
     "49": [
       "Screen sharing: Armiinia Home's theater can share your screen or a window from the app, picked in the app's own picker, with \"Share sound too\" on Windows."
+    ],
+    "50": [
+      "Ads are blocked in videos: YouTube and Twitch in Armiinia Home's theater play with far fewer ads in the app. It uses open ad-block lists that update by themselves every few days, and only ever touches video sites and ad networks, never the library or the bot. You can turn it off in SETTINGS (Block ads in videos). Twitch puts some ads inside the stream itself, so a few can still get through there."
     ]
   }
 }

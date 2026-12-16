@@ -19,10 +19,11 @@
 //   openAtLogin      the app starts when you sign in to Windows (2026-12-15, library idea 12)
 //   startMinimized   started with Windows: it opens minimized, or only in the tray when trayOnClose is on
 //   autoLaunchLast   on start, the game you played last opens by itself
+//   blockAds         ads in videos (YouTube, Twitch in Armiinia Home's theater) are blocked (2026-12-16, adblock.js)
 const fs = require('fs');
 const path = require('path');
 
-const DEFAULTS = Object.freeze({ showUnported: true, desktopShortcut: true, richPresence: true, crystalBrowser: false, creatorBrowser: false, boundlessBrowser: false, waddleBrowser: false, belthasarBrowser: false, rogueBrowser: false, fusionBrowser: false, quest64Browser: false, nookBrowser: false, mk64Browser: false, sims2Browser: false, kartBrowser: false, trayOnClose: false, openAtLogin: false, startMinimized: false, autoLaunchLast: false });
+const DEFAULTS = Object.freeze({ showUnported: true, desktopShortcut: true, richPresence: true, crystalBrowser: false, creatorBrowser: false, boundlessBrowser: false, waddleBrowser: false, belthasarBrowser: false, rogueBrowser: false, fusionBrowser: false, quest64Browser: false, nookBrowser: false, mk64Browser: false, sims2Browser: false, kartBrowser: false, trayOnClose: false, openAtLogin: false, startMinimized: false, autoLaunchLast: false, blockAds: true });
 
 function clean(o) {
   const out = { ...DEFAULTS };
