@@ -188,6 +188,9 @@
     ],
     "50": [
       "Ads are blocked in videos: YouTube and Twitch in Armiinia Home's theater play with far fewer ads in the app. It uses open ad-block lists that update by themselves every few days, and only ever touches video sites and ad networks, never the library or the bot. You can turn it off in SETTINGS (Block ads in videos). Twitch puts some ads inside the stream itself, so a few can still get through there."
+    ],
+    "51": [
+      "Armiinia Home's theater: when someone watching from inside Discord is in the Theater while a YouTube or Twitch video is on, your app can show it to them. It plays the video in a hidden window of its own (with ads blocked), records just that window, and sends it through the bot like a screen share. You keep watching your own copy as before. Nothing else from your PC is recorded."
     ]
   }
 }

@@ -80,6 +80,13 @@ if (info && location.origin === info.server) {
       pick: accept => ipcRenderer.invoke('native:roms', 'pick', String(accept || ''))
     },
     openExternal: url => ipcRenderer.send('native:open', String(url || '')),
+    // (2026-12-16) Armiinia Home's Theater: this app shows YouTube / Twitch to the players inside Discord (projector.js).
+    // start(url of the bot's projector.html#...), sync({ want, paused }) every half second, stop()
+    projector: {
+      start: url => ipcRenderer.send('native:projector', 'start', String(url || '')),
+      sync: s => ipcRenderer.send('native:projector', 'sync', { want: s && s.want != null ? Number(s.want) : null, paused: !!(s && s.paused) }),
+      stop: () => ipcRenderer.send('native:projector', 'stop')
+    },
     checkForUpdates: () => ipcRenderer.invoke('native:update'),
     // { showUnported, desktopShortcut } (build 8), richPresence (build 9)
     settings: {

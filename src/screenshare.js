@@ -37,10 +37,12 @@ function pickWindow({ getParent, icon, sources, audioOk }) {
   });
 }
 
-function setupScreenShare({ isServer, getParent, icon, log = () => {} }) {
+// projector: (projector.js) its hidden window records itself, with no picker
+function setupScreenShare({ isServer, getParent, icon, log = () => {}, projector = null }) {
   let busy = false;
   session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
     const from = (request.frame && request.frame.url) || request.securityOrigin || '';
+    if (projector && isServer(from) && projector.owns(request.frame)) { callback({ video: request.frame, audio: request.frame }); return; }
     if (!isServer(from) || busy) { callback(null); return; }   // (not the library's own page, or a picker already open)
     busy = true;
     try {
