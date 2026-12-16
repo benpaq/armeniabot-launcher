@@ -19,6 +19,7 @@ const { createSettings } = require('./settings');
 const { createPresence } = require('./presence');
 const { createUpdateWindow } = require('./updatewin');
 const { setupScreenShare } = require('./screenshare');
+const { createAdblock } = require('./adblock');
 const { whatsNew } = require('./changelog');
 const { tidyDesktop } = require('./shortcut');
 const { createNative } = require('./native/host');
@@ -45,7 +46,7 @@ app.setAppUserModelId('com.armeniabot.activities');
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 
 let win = null;
-let packs = null, roms = null, settings = null, presence = null, native = null, recent = null, tray = null, updater = null;
+let packs = null, roms = null, settings = null, presence = null, native = null, recent = null, tray = null, updater = null, adblock = null;
 // (2026-12-11) the small window that shows a game's engine downloading on its first start (updatewin.js)
 let engineWin = null, engineFor = '';
 function engineShow(id) {
@@ -509,6 +510,7 @@ app.whenReady().then(() => {
     if (packs) sendGames();          // (a game's "browser version" setting changes how it runs)
     if (tray) tray.set(!!all.trayOnClose);
     loginSet(all);
+    if (adblock) adblock.set(all.blockAds);
   });
   loginSet(settings.all());
   recent = createRecent(app.getPath('userData'), () => { if (tray) tray.draw(); });
@@ -572,17 +574,24 @@ app.whenReady().then(() => {
   permissions();
   // (2026-12-16) a page's "share your screen" (Armiinia Home's theater): the app's own picker (screenshare.js)
   setupScreenShare({ isServer, getParent: () => win, icon: path.join(__dirname, 'icon.png'), log: m => alog.write(m) });
+  // ONE onBeforeRequest listener (Electron keeps only the last one a session is given):
   // (2026-12-16) on a Steam Deck the library is told it's a computer, not a phone (its touch screen can look like
-  // one), also after the sign-in comes back to the plain address
-  if (DECK.deck || DECK.gamingMode) {
-    session.defaultSession.webRequest.onBeforeRequest({ urls: [SERVER_ORIGIN + '/*'] }, (d, done) => {
-      try {
+  // one), also after the sign-in comes back to the plain address; and ads in videos are blocked (adblock.js)
+  adblock = createAdblock({ dir: app.getPath('userData'), fetchImpl: (u, o) => net.fetch(u, o), enabled: settings.get('blockAds'), log: (...a) => alog.write(...a) });
+  setTimeout(() => adblock.start(), 8000);
+  const deckFix = DECK.deck || DECK.gamingMode;
+  session.defaultSession.webRequest.onBeforeRequest({ urls: [...(deckFix ? [SERVER_ORIGIN + '/*'] : []), ...adblock.URLS] }, (d, done) => {
+    try {
+      if (deckFix && d.url.startsWith(SERVER_ORIGIN + '/')) {
         const u = new URL(d.url);
         if (d.resourceType === 'mainFrame' && u.pathname === '/' && !u.searchParams.has('platform')) { u.searchParams.set('platform', 'desktop'); return done({ redirectURL: u.toString() }); }
-      } catch { /* fine */ }
-      done({});
-    });
-  }
+        return done({});
+      }
+      const r = adblock.check(d);
+      if (r) return done(r);
+    } catch { /* fine */ }
+    done({});
+  });
   // (2026-12-15) started with Windows / the last game straight away (startup.js)
   const plan = startupPlan({ argv: process.argv, settings: settings.all(), recent: recent.all() });
   alog.write('[app] start plan:', plan.show, plan.play || '-');
