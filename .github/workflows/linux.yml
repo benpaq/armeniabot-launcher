@@ -112,7 +112,8 @@ jobs:
           sleep 1
           APP="$PWD/dist/armeniabot-Activities-SteamDeck.AppImage"
           # (unpacked to /tmp each start instead of mounted with FUSE: the same app, and no FUSE needed on this machine)
-          export APPIMAGE_EXTRACT_AND_RUN=1 HOME=/tmp/deck-home ARMENIABOT_SERVER="http://127.0.0.1:$PORT" ARMENIABOT_CATALOG="http://127.0.0.1:$PORT/none.json"
+          # (the runner sets XDG_CONFIG_HOME to its own ~/.config, and Electron keeps app.log there: point it at the test home)
+          export APPIMAGE_EXTRACT_AND_RUN=1 HOME=/tmp/deck-home XDG_CONFIG_HOME=/tmp/deck-home/.config ARMENIABOT_SERVER="http://127.0.0.1:$PORT" ARMENIABOT_CATALOG="http://127.0.0.1:$PORT/none.json"
           mkdir -p "$HOME"
           # 1. it opens its window and the page shows (the sandbox stays on: no --no-sandbox)
           ARMENIABOT_DECK=1 ARMENIABOT_GAMING_MODE=1 timeout 40 xvfb-run -a -s "-screen 0 1280x800x24" "$APP" > /tmp/app.log 2>&1 &
