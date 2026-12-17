@@ -191,6 +191,9 @@
     ],
     "51": [
       "Armiinia Home's theater: when someone watching from inside Discord is in the Theater while a YouTube or Twitch video is on, your app can show it to them. It plays the video in a hidden window of its own (with ads blocked), records just that window, and sends it through the bot like a screen share. You keep watching your own copy as before. Nothing else from your PC is recorded."
+    ],
+    "52": [
+      "New: in Armiinia Home's Theater, YouTube and Twitch videos are now drawn right on the big screen like a real one, so people standing in front of it block it and it looks right from any seat. The app does it by itself; nothing to set up."
     ]
   }
 }

@@ -8,7 +8,7 @@
 // (packs.json, packs.js); the page (web/main.js on the bot) shows "Not available yet" on the rest, and INSTALL /
 // UNINSTALL on the ones that are (a game's own files then come from this PC: serve()). The player's ROMs go in
 // Documents\armeniabot Activities\ROMs (local.js), where the games can read them.
-const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, net, powerMonitor, protocol, screen, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, net, powerMonitor, protocol, screen, session, shell, webContents } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { SERVER, RELEASES_REPO, SETUP_FILE, LINUX_FILE, SIGN_IN_HOSTS, CATALOG_URL, ROM_FOLDER_NAME } = require('./config');
@@ -305,6 +305,15 @@ ipcMain.on('native:presence', (e, g) => {
 ipcMain.handle('native:presence-status', e => (fromLibrary(e) && presence ? presence.state() : null));
 // (2026-12-15) who's online, from the library's friends panel: the tray menu lists them
 ipcMain.on('native:friends', (e, list) => { if (fromLibrary(e) && tray) tray.friends(list); });
+// (build 52) the Theater's "on the wall": the library's page records itself (its own window, nothing else), once, soon
+let selfCap = null;
+ipcMain.on('native:selfcap', e => { if (fromLibrary(e)) selfCap = { wc: e.sender, until: Date.now() + 8000 }; });
+function takeSelfCap(frame) {
+  const s = selfCap; if (!s || Date.now() > s.until || s.wc.isDestroyed()) return false;
+  let wc = null; try { wc = webContents.fromFrame(frame); } catch { return false; }
+  if (wc !== s.wc) return false;
+  selfCap = null; return true;
+}
 ipcMain.on('native:projector', (e, what, arg) => {
   if (!fromLibrary(e) || !projector) return;
   if (what === 'start') projector.start(String(arg || ''));
@@ -582,7 +591,7 @@ app.whenReady().then(() => {
   // (2026-12-16) a page's "share your screen" (Armiinia Home's theater): the app's own picker (screenshare.js)
   // (2026-12-16) the Theater's projector for players inside Discord (projector.js): its window records itself
   projector = createProjector({ BrowserWindow, ipcMain, isServer, log: (...a) => alog.write(...a) });
-  setupScreenShare({ isServer, getParent: () => win, icon: path.join(__dirname, 'icon.png'), log: m => alog.write(m), projector });
+  setupScreenShare({ isServer, getParent: () => win, icon: path.join(__dirname, 'icon.png'), log: m => alog.write(m), projector, selfCap: takeSelfCap });
   // ONE onBeforeRequest listener (Electron keeps only the last one a session is given):
   // (2026-12-16) on a Steam Deck the library is told it's a computer, not a phone (its touch screen can look like
   // one), also after the sign-in comes back to the plain address; and ads in videos are blocked (adblock.js)

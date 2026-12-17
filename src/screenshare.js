@@ -38,11 +38,14 @@ function pickWindow({ getParent, icon, sources, audioOk }) {
 }
 
 // projector: (projector.js) its hidden window records itself, with no picker
-function setupScreenShare({ isServer, getParent, icon, log = () => {}, projector = null }) {
+// selfCap(frame): (build 52) the library's page asked to record itself (the Theater's "on the wall"): its own window
+// only, picture only, no picker; the page then cuts it down to its player box (Element Capture)
+function setupScreenShare({ isServer, getParent, icon, log = () => {}, projector = null, selfCap = null }) {
   let busy = false;
   session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
     const from = (request.frame && request.frame.url) || request.securityOrigin || '';
     if (projector && isServer(from) && projector.owns(request.frame)) { callback({ video: request.frame, audio: request.frame }); return; }
+    if (selfCap && isServer(from) && selfCap(request.frame)) { log('on the wall: the page records itself'); callback({ video: request.frame }); return; }
     if (!isServer(from) || busy) { callback(null); return; }   // (not the library's own page, or a picker already open)
     busy = true;
     try {
