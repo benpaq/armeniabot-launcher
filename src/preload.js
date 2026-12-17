@@ -87,6 +87,10 @@ if (info && location.origin === info.server) {
       sync: s => ipcRenderer.send('native:projector', 'sync', { want: s && s.want != null ? Number(s.want) : null, paused: !!(s && s.paused) }),
       stop: () => ipcRenderer.send('native:projector', 'stop')
     },
+    // (build 52) Armiinia Home's Theater puts YouTube / Twitch ON THE WALL: the page records its own player box (Element
+    // Capture) for the 3D screen. This says "the next screen recording I ask for is of this page itself": the app answers
+    // it with this window, no picker (screenshare.js). The recording stays in the page.
+    selfCapture: () => ipcRenderer.send('native:selfcap'),
     checkForUpdates: () => ipcRenderer.invoke('native:update'),
     // { showUnported, desktopShortcut } (build 8), richPresence (build 9)
     settings: {
