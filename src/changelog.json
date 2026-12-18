@@ -197,6 +197,9 @@
     ],
     "53": [
       "Fixed: Animal Crossing on the PC could crash a few seconds after you walked into town on a new day. A building marker from the shared town (the dump's) got saved in place of the dump itself, and the Windows game tripped over it. The game now puts the town's buildings back when it loads and no longer shares those markers."
+    ],
+    "54": [
+      "Gold Guy Drop: Versus works in the PC app. Press Versus to play someone else, whether they're on a PC, in Discord, in a browser or on a phone. Clearing lines sends junk lines to the other player, and the last one standing wins."
     ]
   }
 }

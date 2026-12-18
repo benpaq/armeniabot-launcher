@@ -15,6 +15,7 @@
 //   - what the game says (lines "GGD:{json}" over the bridge): score -> api/score, then the leaderboard (api/board)
 //     into ggd_board.json for the game's LEADERBOARD screen; a new #1 -> ggd_cmd.json {do:'first'} (the game plays
 //     the #1 sound); board -> api/board; back -> the library
+//   - versus (2.7): {type:'vs', op} -> api/vs about 8 times a second while it's on, answers in ggd_vs.json (as the page)
 const fs = require('fs');
 const path = require('path');
 const net = require('net');
@@ -25,7 +26,7 @@ const { frame, reader } = require('./crystal');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // files of the save folder that are the app's own, never part of the cloud save (the page skips the same)
-const NOT_SAVED = /^(ggd_board\.json|ggd_cmd\.json|ggd_env\.json|ggd_size\.json|ggd_music\.json|ggd_track\.json|ggd_music\/|ggd_sounds\/|__temp)/;
+const NOT_SAVED = /^(ggd_board\.json|ggd_cmd\.json|ggd_env\.json|ggd_size\.json|ggd_music\.json|ggd_track\.json|ggd_vs\.json|ggd_music\/|ggd_sounds\/|__temp)/;
 const SAVE_FILE_MAX = 2 * 1024 * 1024;
 const SAVE_PATH = /^[\w .()+-]+(\/[\w .()+-]+)*$/;
 
@@ -302,6 +303,59 @@ function createDrop(opts) {
       state('running');
     }
 
+    // ---- versus (as the page does it): the game's {type:'vs'} lines <-> api/vs, answers in ggd_vs.json
+    const VS = { on: false, k: '', op: null, conf: '{}', m: null, out: [], since: 0, chunks: [], fin: null, n: 0, busy: false, fails: 0, last: null, timer: null };
+    function vsWrite(r) {
+      VS.n++;
+      const o = { n: VS.n, k: VS.k, state: r.state, waiting: r.waiting, want: r.want, m: r.m, chunks: VS.chunks, oppFin: r.oppFin, oppLeft: r.oppLeft, rematch: r.rematch, err: r.err };
+      VS.last = o;
+      writeIn('ggd_vs.json', JSON.stringify(o));
+    }
+    async function vsTick() {
+      if (!VS.on || VS.busy || S.over) return;
+      VS.busy = true;
+      const sentOp = VS.op;
+      const body = { op: VS.op || 'poll', m: VS.m || undefined, since: VS.since, out: VS.out.slice(0, 200), fin: VS.fin || undefined };
+      if (sentOp === 'join' || sentOp === 'rematch') body.conf = VS.conf;
+      try {
+        const res = await withTimeout(fetch(api('vs'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), 8000);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const r = await res.json();
+        VS.fails = 0;
+        if (!VS.on) return;
+        if (sentOp && VS.op === sentOp) VS.op = null;
+        if (r.m && r.m.id !== VS.m) { VS.m = r.m.id; VS.since = 0; VS.chunks = []; gameLog(`[vs] match ${r.m.id}`); }
+        if (typeof r.got === 'number') VS.out = VS.out.filter(c => c.i > r.got);
+        for (const c of r.chunks || []) if (c.i === VS.since + 1) { VS.chunks.push(c); VS.since = c.i; }
+        vsWrite(r);
+      } catch (err) {
+        VS.fails++;
+        if (VS.on && VS.fails === 25) { gameLog(`[vs] can't reach the bot: ${err.message}`); vsWrite({ ...(VS.last || { state: 'queue' }), err: 'offline' }); }
+      } finally { VS.busy = false; }
+    }
+    function vsStop() {
+      VS.on = false; VS.m = null; VS.out = []; VS.chunks = [];
+      if (VS.timer) { clearInterval(VS.timer); VS.timer = null; }
+    }
+    function vsCmd(d) {
+      if (d.op === 'join' || d.op === 'rematch') {
+        Object.assign(VS, { on: true, k: String(d.k || ''), op: d.op, conf: String(d.conf || '{}'), m: null, out: [], since: 0, chunks: [], fin: null, fails: 0 });
+        vsWrite({ state: 'queue' });
+        if (!VS.timer) { VS.timer = setInterval(vsTick, 120); timers.push(VS.timer); }
+        vsTick();
+      } else if (d.op === 'out') {
+        if (VS.on) VS.out.push({ i: Number(d.i), d: String(d.d || '') });
+      } else if (d.op === 'got') {
+        VS.chunks = VS.chunks.filter(c => c.i > Number(d.n));
+      } else if (d.op === 'fin') {
+        VS.fin = String(d.fin || 'lose');
+      } else if (d.op === 'leave') {
+        if (VS.on) fetch(api('vs'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'leave' }) }).catch(() => {});
+        vsStop();
+        vsWrite({ state: 'off' });
+      }
+    }
+
     let crashed = false;
     function fromGame(line) {
       if (!line.startsWith('GGD:')) { gameLog(line); return; }
@@ -311,6 +365,7 @@ function createDrop(opts) {
       if (d.type === 'score') score(d);
       else if (d.type === 'board') board();
       else if (d.type === 'track') giveTrack(d.id);
+      else if (d.type === 'vs') vsCmd(d);
       else if (d.type === 'back') { S.backed = true; emit({ type: 'library', game: GAME }); }
       else if (d.type === 'hello') gameLog(`[game] hello, saves in ${d.save || '?'}`);
     }
@@ -321,6 +376,7 @@ function createDrop(opts) {
     async function ended(code) {
       if (endedOnce) return;
       endedOnce = true;
+      if (VS.on) { fetch(api('vs'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'leave' }) }).catch(() => {}); vsStop(); }
       await pushThen().catch(() => {});
       finish();
       emit({ type: 'ended', game: GAME, code, crashed });
