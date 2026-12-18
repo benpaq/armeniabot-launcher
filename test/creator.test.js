@@ -2,7 +2,7 @@
 // Custom Emerald's app side (src/native/creator.js): the page's creator-game.js in Node, and the starters' gate
 const test = require('node:test');
 const assert = require('node:assert');
-const { bundleFiles, startMissing, startersReady, toLua, scaleNearest, cryEnvelope, emeraldRomIn } = require('../src/native/creator');
+const { bundleFiles, songJobs, startMissing, startersReady, toLua, scaleNearest, cryEnvelope, emeraldRomIn } = require('../src/native/creator');
 const { parsePackages } = require('../src/native/gamefiles');
 
 const solid = (w, h, rgba) => ({ width: w, height: h, rgba: Buffer.alloc(w * h * 4).fill(Buffer.from(rgba)) });
@@ -145,4 +145,20 @@ test('a whole session: the bot\'s save goes in before the start, every save the 
   assert.deepStrictEqual(bot.saves, ['SAVE ONE'], 'the save went up once, before the window closed');
   const types = events.map(e => e.type);
   assert.ok(types.indexOf('close') < types.indexOf('ended'));
+});
+
+test('custom music: songs and battle themes go in pack.lua, and are fetched themes first, then battle songs', () => {
+  const bundle = { mons: [
+    { id: 8, name: 'themed', files: { front: 'F' }, evos: [], hasTheme: true, theme: { loopStart: 10, loopEnd: 900, at: 5 } },
+    { id: 9, name: 'plain', files: { front: 'F' }, evos: [] }],
+    songs: { 359: { loopStart: 4000, loopEnd: 400000, at: 7 }, 474: { loopStart: 0, loopEnd: 2000, at: 8 }, bad: {} } };
+  const files = bundleFiles(bundle, url => (url === 'F' ? solid(64, 64, [200, 0, 0, 255]) : null));
+  const pack = files['creator/pack.lua'].toString();
+  assert.match(pack, /\["theme"\]=\{\["loopStart"\]=10,\["loopEnd"\]=900\}/);
+  assert.match(pack, /\["theme"\]=nil/);
+  assert.match(pack, /\["music"\]=\{\[359\]=\{\["loopStart"\]=4000,\["loopEnd"\]=400000\},\[474\]=\{\["loopStart"\]=0,\["loopEnd"\]=2000\}\}/);   // (number keys: creator.lua looks up both)
+  const jobs = songJobs(bundle);
+  assert.deepStrictEqual(jobs.map(j => j.name), ['creator/8/theme.wav', 'creator/music/474.wav', 'creator/music/359.wav']);
+  assert.deepStrictEqual(jobs.map(j => j.url), ['theme/8', 'song/474', 'song/359']);
+  assert.strictEqual(jobs[2].v, 7);
 });

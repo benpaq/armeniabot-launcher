@@ -184,12 +184,27 @@ function bundleFiles(bundle, decode) {
       credit: m.credit, blurb: m.blurb || '',
       evos: m.evos || [], frontY: m.frontY || 0, anim: m.anim == null ? null : m.anim, introFrames: m.introFrames || 0, introFps: m.introFps || 15, introSound: !!m.introSound, introMode: m.introMode === 'before' ? 'before' : 'together', backAnim: m.backAnim == null ? null : m.backAnim,
       cryEnv: m.anim === 'cry' && m.files && m.files.cry ? cryEnvelope(b64bytes(m.files.cry)) : null,
-      backY: m.backY || 0 })),
+      backY: m.backY || 0,
+      theme: m.hasTheme && m.theme ? { loopStart: m.theme.loopStart || 0, loopEnd: m.theme.loopEnd || 0 } : null })),
     wild: a.wild || {}, trainers: a.trainers || {}, gifts: a.gifts || {}, starters: a.starters || [], story: a.story || {},
-    trainerNames: a.names || {}
+    trainerNames: a.names || {},
+    // Creator build 22: the player's own songs (songFiles fetches the files once the game runs)
+    music: Object.fromEntries(Object.entries(bundle.songs || {}).filter(([k, v]) => /^\d{1,4}$/.test(k) && v).map(([k, v]) => [k, { loopStart: v.loopStart || 0, loopEnd: v.loopEnd || 0 }]))
   };
   files['creator/pack.lua'] = Buffer.from('return ' + toLua(pack), 'utf8');
   return files;
+}
+
+// the songs to fetch (Creator build 22): battle themes first, then battle songs, then the rest -> [{ url, name, v }]
+const BATTLE_SONGS = new Set([442, 470, 471, 472, 474, 475, 476, 477, 478, 479, 480, 481, 482, 483]);   // (MUS_VS_*, as the Creator's songs.js "Battles")
+function songJobs(bundle) {
+  const jobs = [];
+  for (const m of (bundle && bundle.mons) || []) if (m.hasTheme) jobs.push({ url: `theme/${m.id}`, name: `creator/${m.id}/theme.wav`, v: (m.theme && m.theme.at) || 0, first: 0 });
+  for (const [k, v] of Object.entries((bundle && bundle.songs) || {})) {
+    if (!/^\d{1,4}$/.test(k)) continue;
+    jobs.push({ url: `song/${k}`, name: `creator/music/${k}.wav`, v: (v && v.at) || 0, first: BATTLE_SONGS.has(Number(k)) ? 1 : 2 });
+  }
+  return jobs.sort((a, b) => a.first - b.first);
 }
 
 // opts (as crystal.js's, plus):
@@ -382,6 +397,32 @@ function createCreator(opts) {
       put('web_touch', '0');
       say('G');
       startWatch();
+      songFiles(bundle).catch(err => log.warn('[emerald] songs:', err.message));
+    }
+
+    // the player's songs and battle themes, one at a time (kept in userData by their save time, so a song is fetched
+    // once). A song the game asks for before it's here plays Emerald's own.
+    async function songFiles(b) {
+      const dir = path.join(dataDir, 'songs');
+      fs.mkdirSync(dir, { recursive: true });
+      for (const j of songJobs(b)) {
+        if (S.over) return;
+        const cache = path.join(dir, `${j.url.replace('/', '-')}-${j.v}.wav`);
+        let buf = null;
+        try { buf = fs.readFileSync(cache); } catch { /* not yet */ }
+        for (let tries = 0; !buf && tries < 3; tries++) {
+          try {
+            const r = await Promise.race([fetch(`${base}${j.url}?${q}&v=${j.v}`, { cache: 'no-store' }), sleep(60000).then(() => { throw new Error('no answer'); })]);
+            if (!r.ok) throw new Error(`the bot said ${r.status}`);
+            buf = Buffer.from(await r.arrayBuffer());
+            try {
+              for (const old of fs.readdirSync(dir)) if (old.startsWith(j.url.replace('/', '-') + '-')) fs.unlinkSync(path.join(dir, old));
+              fs.writeFileSync(cache, buf);
+            } catch { /* the cache is only a help */ }
+          } catch (err) { log.warn('[emerald] song', j.url, err.message); await sleep(3000); }
+        }
+        if (buf && !S.over) put(j.name, buf);
+      }
     }
 
     // ---- what the game says
@@ -596,4 +637,4 @@ function createCreator(opts) {
   };
 }
 
-module.exports = { createCreator, emeraldRomIn, bundleFiles, startMissing, startersReady, toLua, cryEnvelope, scaleNearest, EMERALD_SHA1 };
+module.exports = { createCreator, emeraldRomIn, bundleFiles, songJobs, startMissing, startersReady, toLua, cryEnvelope, scaleNearest, EMERALD_SHA1 };
