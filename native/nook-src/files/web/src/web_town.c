@@ -244,14 +244,20 @@ static void pre_keep(const u8* m, int len) {
  * comes in is not set, and a town that loads with marks where buildings belong gets them back (fg_repair). */
 static int fg_word(int w) { return w >= W_FG_LO && w < W_FG_HI; }
 /* the house/mailbox/gyroid marks: only ever an actor's (RSV_NO is also a building's own edge units, which are real) */
-static int fg_dummy(u16 v) { return v >= DUMMY_MAILBOX0 && v <= DUMMY_HANIWA3; }
+/* (2026-12-18) every structure actor's mark, not only houses/mailboxes/gyroids: the dump's DUMMY_DUMP went to the bot
+ * and the next game that loaded the town had no dump (Windows crashed on it). The three a clean save keeps for good
+ * (the station, the orange box, the statue) stay real. RSV_POLICE_ITEM_* (0xF128 on) are real too. */
+static int fg_dummy(u16 v) {
+    if (v == DUMMY_STATION || v == DUMMY_MIKANBOX || v == DUMMY_DOUZOU) return FALSE;
+    return v >= DUMMY_MAILBOX0 && v < RSV_POLICE_ITEM_0;
+}
 /* a building, mailbox or gyroid's own name: it never turns into RSV_NO for real (removed, it is EMPTY_NO or a sign) */
 static int fg_building(u16 v) {
     return ITEM_NAME_GET_TYPE(v) == NAME_TYPE_STRUCT || (v >= ACTOR_PROP_MAILBOX0 && v <= ACTOR_PROP_HANIWA3);
 }
 static int ovr_has(int w);
 static int fg_mark(u16 v) {
-    return v == RSV_NO || (v >= DUMMY_MAILBOX0 && v <= DUMMY_HANIWA3);   /* (mailboxes, villager/player houses, shops, gyroids) */
+    return v == RSV_NO || fg_dummy(v);   /* (mailboxes, houses, shops, gyroids, the dump, the museum...) */
 }
 #define OVR_MAX 512
 static int s_ovr_w[OVR_MAX];
@@ -383,7 +389,11 @@ static void fg_repair(void) {
             else if (v >= DUMMY_HANIWA0 && v <= DUMMY_HANIWA3) *p = ACTOR_PROP_HANIWA0 + (v - DUMMY_HANIWA0);
             else if (v >= DUMMY_SHOP0 && v <= DUMMY_SHOP3) *p = SHOP0 + (v - DUMMY_SHOP0);
             else if (v >= DUMMY_NPC_HOUSE_START && v <= DUMMY_NPC_HOUSE_END) *p = NPC_HOUSE_START + (v - DUMMY_NPC_HOUSE_START);
-            else if (v != RSV_NO) continue;
+            else if (v != RSV_NO) {
+                /* any other actor's mark (the dump, the museum, the post office...): the acre's own building back */
+                if (ITEM_NAME_GET_TYPE(tp) == NAME_TYPE_STRUCT && tp != TRAIN_STATION && tp != TRAIN0 && tp != TRAIN1) *p = tp;
+                else continue;
+            }
             else if (mNT_IS_RESERVE(tp)) { *p = mFM_GetReseveName(b % FG_BLOCK_X_NUM + 1, b / FG_BLOCK_X_NUM + 1); signs++; continue; }
             else if (tp >= SHOP0 && tp <= SHOP3) *p = SHOP0 + (mSP_GetShopLevel() & 3);
             else if ((ITEM_NAME_GET_TYPE(tp) == NAME_TYPE_STRUCT && tp != TRAIN_STATION && tp != TRAIN0 && tp != TRAIN1) ||
