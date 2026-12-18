@@ -29,7 +29,7 @@ test('walkSave skips the app\'s own files; writeCloud removes what the cloud lac
 test('native Gold Guy Drop: files, cloud save, sounds, score, #1, leaderboard, back', async () => {
   const love = Buffer.from('this is game.love');
   const gamejs = `Module.expectedDataFileDownloads++;\n(function(){ loadPackage({"package_uuid":"0fd49e0b-6fa9-4456-b16d-28ecf45005fd","remote_package_size":${love.length},"files":[{"filename":"/game.love","crunched":0,"start":0,"end":${love.length},"audio":false}]});\n})();\n`;
-  const posted = { saves: [], scores: [] };
+  const posted = { saves: [], scores: [], vs: [] };
   const cloud = { at: 5000, files: { 'conf/data': Buffer.from('from the bot').toString('base64') } };
   const json = (res, o) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
   const body = req => new Promise(r => { let s = ''; req.on('data', c => (s += c)); req.on('end', () => r(s)); });
@@ -46,6 +46,13 @@ test('native Gold Guy Drop: files, cloud save, sounds, score, #1, leaderboard, b
     if (p === 'api/music') return json(res, { tracks: [{ id: 'Song A.mp3', title: 'Song A', file: 'music/Song%20A.mp3', v: '1' }, { id: 'evil', title: 'x', file: 'music/../../evil.mp3', v: '1' }] });
     if (p === 'music/Song%20A.mp3') return res.end('ID3 song a');
     if (p === 'api/score') { posted.scores.push(JSON.parse(await body(req))); return json(res, { better: true, place: 1, of: 2, first: true }); }
+    if (p === 'api/vs') {
+      const d = JSON.parse(await body(req));
+      posted.vs.push(d);
+      if (d.op === 'leave') return json(res, { state: 'gone' });
+      const got = Math.max(0, ...(d.out || []).map(c => c.i));
+      return json(res, { state: 'match', m: { id: 'm1', seed: 7, players: [{ uid: '100000000000000001', name: 'benpaq', config: '{}', me: true }, { uid: '2', name: 'David', config: '{}' }] }, chunks: [{ i: 1, d: 'BQY=' }].filter(c => c.i > (d.since || 0)), got });
+    }
     if (p === 'api/board') return json(res, { modes: [{ id: 'sprint_10l', rows: [{ place: 1, name: 'benpaq', me: true }] }], overall: [] });
     res.writeHead(404); res.end();
   });
@@ -93,6 +100,16 @@ test('native Gold Guy Drop: files, cloud save, sounds, score, #1, leaderboard, b
   assert.ok(last, 'the save went up');
   assert.strictEqual(Buffer.from(last.files['conf/data'], 'base64').toString(), 'played on the PC');
   assert.ok(!Object.keys(last.files).some(k => k.startsWith('ggd_')));
+  // versus: the join with the game's settings, its stream chunk to the bot, the opponent's chunk into ggd_vs.json
+  assert.strictEqual(posted.vs[0].op, 'join');
+  assert.strictEqual(posted.vs[0].conf, '{"das":10}');
+  assert.ok(posted.vs.some(v => (v.out || []).some(c => c.i === 1 && c.d === 'AQI=')));
+  const vs = JSON.parse(fs.readFileSync(path.join(saveDir, 'fake-vs.json'), 'utf8'));
+  assert.strictEqual(vs.k, 'k1');
+  assert.strictEqual(vs.state, 'match');
+  assert.strictEqual(vs.m.id, 'm1');
+  assert.deepStrictEqual(vs.chunks, [{ i: 1, d: 'BQY=' }]);
+  assert.ok(posted.vs.some(v => v.op === 'leave'), 'leaves the match when the game ends');
   assert.ok(events.some(e => e.type === 'library'));
   assert.ok(events.some(e => e.type === 'state' && e.state === 'running'));
   assert.ok(!fs.existsSync(path.join(root, 'evil.ogg')));
