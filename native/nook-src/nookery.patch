@@ -893,6 +893,44 @@ index 7468567d..0072e0fb 100644
              } else {
                  color_p = &address_color[0];
              }
+diff --git a/src/game/m_all_grow_ovl.c b/src/game/m_all_grow_ovl.c
+index 54d02c16..7fda2185 100644
+--- a/src/game/m_all_grow_ovl.c
++++ b/src/game/m_all_grow_ovl.c
+@@ -2585,22 +2585,29 @@ static int mAGrw_CheckClearDumpDay(lbRTC_time_c* grow_time, lbRTC_time_c* now_ti
+ }
+ 
+ extern void mAGrw_SearchDump(mFI_unit_c* dump_info) {
++    /* (armeniabot: unit_x/unit_z were left unset when the dump's acre has no DUMP on it, e.g. a town shared with the
++     * dump actor's DUMMY_DUMP mark in its place; the clean-up then cleared a 4x4 at a random address. 64-bit Windows
++     * crashed on it (EXCEPTION_ACCESS_VIOLATION the morning of a new day); now no dump found = no dump.) */
++    dump_info->unit_x = 0;
++    dump_info->unit_z = 0;
+     if (mFI_BlockKind2BkNum(&dump_info->block_x, &dump_info->block_z, mRF_BLOCKKIND_DUMP)) {
+         mActor_name_t* fg = mFI_BkNumtoUtFGTop(dump_info->block_x, dump_info->block_z);
+-        dump_info->block_data = fg;
++        dump_info->block_data = NULL;
+ 
+         if (fg != NULL) {
+             int i;
+ 
+             for (i = 0; i < UT_TOTAL_NUM; i++) {
+-                if (fg[0] == DUMP) {
++                if (fg[i] == DUMP || fg[i] == DUMMY_DUMP) {
+                     dump_info->unit_x = i & 15;
+                     dump_info->unit_z = i >> 4;
++                    /* (the 4x4 clean-up reaches 4 units up and left of it: only where that stays in the acre) */
++                    if (dump_info->unit_x >= 4 && dump_info->unit_z >= 4) {
++                        dump_info->block_data = fg;
++                    }
+ 
+                     break;
+                 }
+-
+-                fg++;
+             }
+         }
+     } else {
 diff --git a/src/game/m_field_make.c b/src/game/m_field_make.c
 index bee588dc..ae319ed0 100644
 --- a/src/game/m_field_make.c

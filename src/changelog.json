@@ -194,6 +194,9 @@
     ],
     "52": [
       "New: in Armiinia Home's Theater, YouTube and Twitch videos are now drawn right on the big screen like a real one, so people standing in front of it block it and it looks right from any seat. The app does it by itself; nothing to set up."
+    ],
+    "53": [
+      "Fixed: Animal Crossing on the PC could crash a few seconds after you walked into town on a new day. A building marker from the shared town (the dump's) got saved in place of the dump itself, and the Windows game tripped over it. The game now puts the town's buildings back when it loads and no longer shares those markers."
     ]
   }
 }
