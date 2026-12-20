@@ -79,8 +79,20 @@ function N.afterConf()
       end
     end
   end
-  -- the web conf wraps require (its module patches run on every require); this goes round it, once more
-  -- (and a game's own native.game may look at a module once it has loaded: GAME.loaded(name, module))
+  N.wrapRequire()
+  -- (Pokémon Boundless steps into another game without starting LÖVE again: the web conf's soft restart. It puts
+  -- love's tables and the globals back to how they were at its end, so this layer's hooks go back in afterwards)
+  local web = package.loaded["pcg_web"]
+  if type(web) == "table" then
+    web.afterSoft = web.afterSoft or {}
+    web.afterSoft[#web.afterSoft + 1] = N.afterSoftRestart
+    N.softRestart = true
+  end
+end
+
+-- the web conf wraps require (its module patches run on every require); this goes round it, once more
+-- (and a game's own native.game may look at a module once it has loaded: GAME.loaded(name, module))
+function N.wrapRequire()
   local inner = require
   local seen = {}
   require = function(name, ...)
@@ -94,6 +106,12 @@ function N.afterConf()
     end
     return unpack(r)
   end
+end
+
+-- a crossing that starts the game again in place (the web conf writes /tmp/g3_soft first): no new window, and the
+-- app is not told the game quit
+function N.softCrossing()
+  return V.get("/tmp/g3_soft") ~= nil
 end
 
 -- ---- the window across a restart the game makes itself (love.event.quit("restart")): LÖVE closes it and makes a new
@@ -137,6 +155,7 @@ end
 
 -- ---- LÖVE's own functions the native layer needs (called often; does each thing once)
 local hooked = {}
+local mine = setmetatable({}, { __mode = "k" })   -- (the functions this layer put in love's tables)
 local realSleep = nil
 function N.hook()
   -- love.timer.sleep: the web conf makes it do nothing (a page can't sleep). A PC can: without it the game's frame
@@ -144,7 +163,7 @@ function N.hook()
   if love.timer and not hooked.timer then
     hooked.timer = true
     realSleep = love.timer.sleep
-  elseif hooked.timer and realSleep and love.timer.sleep ~= realSleep and not hooked.timerBack then
+  elseif hooked.timer and realSleep and love.timer and love.timer.sleep ~= realSleep and not hooked.timerBack then
     hooked.timerBack = true
     love.timer.sleep = realSleep
   end
@@ -155,6 +174,7 @@ function N.hook()
       N.frame()
       return pump(...)
     end
+    mine[love.event.pump] = "pump"
   end
   -- (a quit remembers whether the game starts again by itself: Pokémon Boundless's lobby does, after a game is set up)
   if love.event and love.event.quit and not hooked.quit then
@@ -162,9 +182,10 @@ function N.hook()
     local quit = love.event.quit
     love.event.quit = function(how, ...)
       N.quitHow = how
-      if how == "restart" and not N.appQuit then N.keepWindow() end
+      if how == "restart" and not N.appQuit and not N.softCrossing() then N.keepWindow() end
       return quit(how, ...)
     end
+    mine[love.event.quit] = "quit"
   end
   if love.system and love.system.openURL and not hooked.url then
     hooked.url = true
@@ -177,6 +198,7 @@ function N.hook()
       end
       return open(url, ...)
     end
+    mine[love.system.openURL] = "url"
   end
   if love.graphics and love.graphics.present and not hooked.present then
     hooked.present = true
@@ -186,6 +208,7 @@ function N.hook()
       N.snapFrame()
       return present(...)
     end
+    mine[love.graphics.present] = "present"
   end
   -- the window's name: the engine names it after the ROM ("Pokemon Crystal (Gen 1 Recompilation Project)"); on a PC
   -- it's the game you opened from the library
@@ -193,6 +216,7 @@ function N.hook()
     hooked.title = true
     local setTitle = love.window.setTitle
     love.window.setTitle = function() return setTitle(N.title) end
+    mine[love.window.setTitle] = "title"
   end
   -- a small screen (a 768-high laptop): the window made to fit, the same shape (whole steps of the console's screen)
   -- (not on a phone: its window is the whole screen, and turns with it)
@@ -213,7 +237,27 @@ function N.hook()
   if love.handlers and not hooked.handlers then
     hooked.handlers = true
     Overlay().input(love.handlers)
+    mine[love.handlers.keypressed] = "handlers"
   end
+end
+
+-- after the soft restart (the web conf, before main.lua runs again): whatever of this layer's it took out goes back
+-- in on the next N.hook(), what it left stays as it is (never wrapped twice: F11 would switch twice)
+function N.afterSoftRestart()
+  local function ours(t, k, what) return type(t) == "table" and mine[t[k]] == what end
+  if not ours(love.event, "pump", "pump") then hooked.pump = nil end
+  if not ours(love.event, "quit", "quit") then hooked.quit = nil end
+  if not ours(love.system, "openURL", "url") then hooked.url = nil end
+  if not ours(love.graphics, "present", "present") then hooked.present = nil end
+  if not ours(love.window, "setTitle", "title") then hooked.title = nil end
+  if not ours(love.handlers, "keypressed", "handlers") then hooked.handlers = nil end
+  hooked.timerBack = nil
+  N.quitHow = nil
+  -- (require is the web conf's again: wrapped once more, so new modules reach GAME.loaded)
+  N.wrapRequire()
+  N.hook()
+  realPrint("[native] soft restart: the window stays, hooks back in place")
+  if Bridge.up then Bridge.send("L", "", "[native] soft restart: the window stays") end
 end
 
 -- ---- pictures of the game for the app (Custom Emerald's spectate: someone is watching your run). The app writes
@@ -278,6 +322,8 @@ local function watchCallbacks()
       local stay = real and real(...)
       -- (Q says how: "restart" when the game starts again by itself, "app" when the app asked, else nothing)
       local how = N.appQuit and "app" or (N.quitHow == "restart" and "restart" or "")
+      -- (a step into another game that starts again in place: the game goes on, the app hears nothing)
+      if how == "restart" and N.softCrossing() then return stay end
       if not stay then pcall(function() Bridge.send("Q", "", how); Bridge.drain(1.5) end) end
       return stay
     end
