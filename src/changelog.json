@@ -203,6 +203,9 @@
     ],
     "55": [
       "Custom Emerald: your own music. Songs you pick in the Creator play in place of Emerald's, and a Pokémon can have its own battle theme."
+    ],
+    "56": [
+      "Pokémon Boundless: walking into another game no longer closes and reopens the game window. The game changes in place in about 2 seconds, with the last picture held on screen until the new game is ready (needs Boundless update 41 on the bot; until then it works the old way)."
     ]
   }
 }
