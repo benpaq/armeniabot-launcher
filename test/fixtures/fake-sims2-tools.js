@@ -33,6 +33,18 @@ if (what === 'recomp') {
   fs.mkdirSync(dir, { recursive: true });
   const f = path.join(dir, 'save.bin');
   const n = fs.existsSync(f) ? Number(fs.readFileSync(f, 'utf8')) : 0;
+  // FAKE_WATCH: what the game reads, one line each step, to its SIMS2_WATCH file (hooks.cpp Watch()), like the real
+  // one once a second; "save" writes the save there and then (sims2ach.js: Safe and Sound)
+  if (process.env.FAKE_WATCH) {
+    if (!process.env.SIMS2_WATCH) process.exit(6);
+    const nap = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    let seq = 0;
+    for (const step of process.env.FAKE_WATCH.split(';')) {
+      if (step === 'save') fs.writeFileSync(f, String(n + 1));
+      else fs.writeFileSync(process.env.SIMS2_WATCH, `${++seq} ${step}\n`);
+      nap(Number(process.env.FAKE_STEP_MS || 120));
+    }
+  }
   fs.writeFileSync(f, String(n + 1));
   process.exit(Number(process.env.FAKE_EXIT || 0));
 }
