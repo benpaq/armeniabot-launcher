@@ -151,6 +151,7 @@ if [ "$RUN" -gt 1 ]; then
   adb shell am start -W -n $PKG/.MainActivity
   sleep 30
   shot 03-update-offer
+  adb logcat -d | grep "updates: " | tail -5
   adb shell appops set $PKG REQUEST_INSTALL_PACKAGES allow
   press "Install"
   sleep 2

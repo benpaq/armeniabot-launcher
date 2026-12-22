@@ -110,6 +110,7 @@ final class Updater {
     busy = true;
     new Thread(() -> {
       Offer o = null; String err = null;
+      long from = System.currentTimeMillis();
       try {
         for (int page = 1; page <= PAGES; page++) {
           HttpURLConnection h = (HttpURLConnection) new URL(API + page).openConnection();
@@ -121,12 +122,15 @@ final class Updater {
           String body;
           try (InputStream in = h.getInputStream()) { body = Games.read(in); }
           JSONArray list = new JSONArray(body);
+          android.util.Log.i("armeniabot", "updates: page " + page + ", " + list.length() + " releases, " + body.length() + " characters");
           o = pick(list, BuildConfig.APP_BUILD);
           // (newest first: the first page with an Android build on it has the newest one)
           if (o != null || hasAndroid(list) || list.length() < 100) break;
         }
-      } catch (Exception e) { err = e.getMessage(); }
+      } catch (Exception e) { err = e.getMessage() == null ? String.valueOf(e) : e.getMessage(); }
       final Offer offer = o; final String error = err;
+      android.util.Log.i("armeniabot", "updates: " + (error != null ? "couldn't check: " + error : offer == null ? "none" : "build " + offer.build)
+          + " (" + (System.currentTimeMillis() - from) + " ms)");
       a.runOnUiThread(() -> {
         busy = false;
         if (gone()) return;
