@@ -65,7 +65,8 @@ function writeCloud(dir, cloud) {
 //   server, fetch(url, o)       the bot and Electron's net.fetch
 //   dataDir                      the app's own folder for this game (packages, the unpacked game, the log)
 //   runtime()                    -> { exe, args } (love.exe)
-//   saveRoot()                   LÖVE's folder of save folders (%APPDATA%\LOVE)
+//   saveRoot()                   LÖVE's folder of save folders (lovesaves.js)
+//   oldSaveRoot()                where the app looked for it before build 58, or null
 //   emit(ev), log
 function createDrop(opts) {
   const { server, fetch, dataDir } = opts;
@@ -114,12 +115,26 @@ function createDrop(opts) {
     let blind = false, lastSig = null, busy = null, localNewest = false;
     const myAt = () => { try { return Number(JSON.parse(fs.readFileSync(atFile, 'utf8')).at) || 0; } catch { return 0; } };
     const setAt = at => { try { fs.writeFileSync(atFile, JSON.stringify({ at })); } catch { /* fine */ } };
+    // (Linux, before build 58: the bot's save went into a folder the game never read, and this app still noted down
+    // that it had it. So once: the bot's save is taken if there is one, and what was played here is kept aside.)
+    function leaveOldFolder() {
+      const root = opts.oldSaveRoot && opts.oldSaveRoot();
+      const old = root && path.join(root, identity);
+      if (!old || path.resolve(old) === path.resolve(saveDir) || !fs.existsSync(old)) return;
+      try {
+        if (walkSave(saveDir).length) fs.cpSync(saveDir, path.join(dataDir, `kept-${uid}-${Date.now()}`), { recursive: true });
+        fs.rmSync(atFile, { force: true });
+        fs.renameSync(old, `${old}-old-${Date.now()}`);
+        gameLog('[cloud] the save folder moved to where the game keeps it');
+      } catch (err) { gameLog(`[cloud] the old save folder: ${err.message}`); }
+    }
     async function pullSave() {
       try {
         const r = await withTimeout(fetch(api('save'), { cache: 'no-store' }), 25000);
-        if (r.status === 204) { localNewest = true; gameLog('[cloud] nothing on the bot yet'); return; }
+        if (r.status === 204) { leaveOldFolder(); localNewest = true; gameLog('[cloud] nothing on the bot yet'); return; }
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const c = await r.json();
+        if (c && c.at && c.files) leaveOldFolder();
         if (c && c.at && c.files && c.at > myAt()) {
           writeCloud(saveDir, c);
           setAt(c.at);

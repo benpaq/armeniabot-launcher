@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const { createDrop, walkSave, writeCloud } = require('../src/native/drop');
+const { loveSaveRoot, oldLoveSaveRoot } = require('../src/native/lovesaves');
 
 test('walkSave skips the app\'s own files; writeCloud removes what the cloud lacks', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'drop-walk-'));
@@ -162,4 +163,72 @@ test('a score the bot can\'t take waits in a file and goes up at the next start,
   assert.strictEqual(scores[0].g, kept[0].g);
   assert.notStrictEqual(scores[0].g, scores[1].g);
   assert.deepStrictEqual(waiting(), []);
+});
+
+// Steam Deck, Linux: LÖVE's folder is not Electron's appData, and the first start after build 58 has a note that the
+// bot's save is here when the game never saw it
+test('LÖVE\'s save folder on each system', () => {
+  const at = o => loveSaveRoot(o).replace(/\\/g, '/');
+  assert.strictEqual(at({ platform: 'win32', env: {}, appData: 'C:/a', home: 'C:/h' }), 'C:/a/LOVE');
+  assert.strictEqual(at({ platform: 'darwin', env: {}, appData: '/a', home: '/h' }), '/a/LOVE');
+  assert.strictEqual(at({ platform: 'linux', env: {}, appData: '/h/.config', home: '/h' }), '/h/.local/share/love');
+  assert.strictEqual(at({ platform: 'linux', env: { XDG_DATA_HOME: '/d' }, appData: '/h/.config', home: '/h' }), '/d/love');
+  assert.strictEqual(oldLoveSaveRoot({ platform: 'win32', appData: 'C:/a' }), null);
+  assert.strictEqual(oldLoveSaveRoot({ platform: 'linux', appData: '/h/.config' }).replace(/\\/g, '/'), '/h/.config/love');
+});
+test('the old save folder on Linux: the bot\'s save is taken once, what was played here is kept aside', async () => {
+  const love = Buffer.from('this is game.love');
+  const gamejs = `(function(){ loadPackage({"package_uuid":"0fd49e0b-6fa9-4456-b16d-28ecf45005fd","remote_package_size":${love.length},"files":[{"filename":"/game.love","crunched":0,"start":0,"end":${love.length},"audio":false}]});\n})();\n`;
+  let down = true;
+  const srv = http.createServer((req, res) => {
+    const p = new URL(req.url, 'http://x').pathname.replace(/^\/drop\//, '');
+    req.resume();
+    req.on('end', () => {
+      if (p === 'game.js') return res.end(gamejs);
+      if (p === 'game.data') return res.end(love);
+      if (p === 'api/save' && req.method === 'GET') {
+        if (down) { res.writeHead(502); return res.end('<html>'); }
+        return res.end(JSON.stringify({ at: 5, files: { 'conf/data': Buffer.from('from the bot').toString('base64') } }));
+      }
+      if (p === 'api/save') return res.end('{"at":9}');
+      if (p.startsWith('api/')) return res.end('{}');
+      res.writeHead(404); res.end();
+    });
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'drop-deck-'));
+  const uid = '100000000000000001', id = `armeniabot-drop-${uid}`;
+  const app = path.join(root, 'app'), saves = path.join(root, 'share', 'love'), old = path.join(root, 'config', 'love');
+  process.env.FAKE_DROP_SAVES = saves;
+  for (const [f, t] of [[path.join(saves, id, 'conf', 'data'), 'played on the Deck'], [path.join(old, id, 'conf', 'data'), 'from the bot'], [path.join(app, `cloud-at-${uid}.json`), '{"at":5}']]) {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, t);
+  }
+  const run = async () => {
+    let done;
+    const ended = new Promise(r => { done = r; });
+    const D = createDrop({ server: `http://127.0.0.1:${srv.address().port}`, fetch: (u, o) => fetch(u, o), dataDir: app,
+      runtime: () => ({ exe: process.execPath, args: [path.join(__dirname, 'fixtures', 'fake-drop.js')] }), saveRoot: () => saves, oldSaveRoot: () => old,
+      emit: ev => { if (ev.type === 'ended') done(ev); }, log: { info() {}, warn() {}, error() {} } });
+    await D.launch({ ticket: `${uid}.x.y` });
+    await ended;
+    return JSON.parse(fs.readFileSync(path.join(saves, id, 'fake-saw.json'), 'utf8')).restored;
+  };
+  const kept = () => fs.readdirSync(app).filter(f => f.startsWith('kept-'));
+  // the bot is away: nothing is moved, nothing is lost
+  fs.writeFileSync(path.join(saves, id, 'conf', 'data'), 'played on the Deck');
+  assert.strictEqual(await run(), 'played on the Deck');
+  assert.ok(fs.existsSync(path.join(old, id)));
+  assert.deepStrictEqual(kept(), []);
+  // it's back
+  down = false;
+  fs.writeFileSync(path.join(saves, id, 'conf', 'data'), 'played on the Deck');
+  assert.strictEqual(await run(), 'from the bot');
+  assert.strictEqual(kept().length, 1);
+  assert.strictEqual(fs.readFileSync(path.join(app, kept()[0], 'conf', 'data'), 'utf8'), 'played on the Deck');
+  assert.ok(!fs.existsSync(path.join(old, id)));
+  // and only once: from here this device's save is as good as any
+  assert.strictEqual(await run(), 'played on the PC');
+  assert.strictEqual(kept().length, 1);
+  srv.close();
 });

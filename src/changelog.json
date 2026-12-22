@@ -222,7 +222,8 @@
     "58": [
       "Custom Emerald: a Pokémon you deleted in the Creator but still have with you stays itself. It used to stop the game (needs Custom Emerald update 23 on the bot).",
       "Custom Emerald tells you when your save hasn't reached the bot, and when the game is open in two places at once.",
-      "Gold Guy Drop: a score that finishes while the bot is off or restarting is kept and goes up later, and a versus rematch no longer drops you back into the old match."
+      "Gold Guy Drop: a score that finishes while the bot is off or restarting is kept and goes up later, and a versus rematch no longer drops you back into the old match.",
+      "Steam Deck and Linux: Gold Guy Drop finds its versus opponents, sounds, leaderboard and saves on the bot, and Pokémon Boundless keeps its saves in step with the bot. The app was looking in the wrong folder. Procedural Crystal and Custom Emerald get the newer Pokémon's cries."
     ]
   }
 }

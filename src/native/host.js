@@ -19,6 +19,7 @@ const { createCrystal } = require('./crystal');
 const { createCreator } = require('./creator');
 const { createBoundless } = require('./boundless');
 const { createDrop } = require('./drop');
+const { loveSaveRoot, oldLoveSaveRoot } = require('./lovesaves');
 const { createKh } = require('./kh');
 const { createFusion } = require('./fusion');
 const { createRogue } = require('./rogue');
@@ -208,14 +209,16 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     if (!st.isFile() || st.size > 64 * 1024 * 1024) return null;
     return { name: path.basename(full), data: fs.readFileSync(full) };
   }
+  const folders = () => ({ appData: app.getPath('appData'), home: app.getPath('home') });
+  const saveRoot = () => loveSaveRoot(folders());
   const games = {
     crystal: createCrystal({
       server, fetch: (url, o) => net.fetch(url, o), WebSocket: globalThis.WebSocket || null, userAgent,
       dataDir: path.join(dataRoot, 'crystal'),
       shimDir: shims('crystal'),
       runtime: () => ({ exe: loveExe(app, eng), args: [] }),
-      // LÖVE keeps a game's saves in %APPDATA%\LOVE\<identity> (the cries the game asks for go there too)
-      saveRoot: () => path.join(app.getPath('appData'), process.platform === 'win32' || process.platform === 'darwin' ? 'LOVE' : 'love'),
+      // LÖVE keeps a game's saves in <saveRoot>/<identity> (the cries the game asks for go there too)
+      saveRoot,
       roms: { folder: roms.folder, list: async () => roms.list(), read: async name => Buffer.from(roms.read(name)) },
       pickRom: kind => pickRom('crystal', kind),
       openFolder: dir => shell.openPath(dir),
@@ -227,7 +230,7 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       dataDir: path.join(dataRoot, 'creator'),
       shimDir: shims('creator'),
       runtime: () => ({ exe: loveExe(app, eng), args: [] }),
-      saveRoot: () => path.join(app.getPath('appData'), process.platform === 'win32' || process.platform === 'darwin' ? 'LOVE' : 'love'),
+      saveRoot,
       roms: { folder: roms.folder, list: async () => roms.list(), read: async name => Buffer.from(roms.read(name)) },
       pickRom: kind => pickRom('creator', kind),
       openFolder: dir => shell.openPath(dir),
@@ -242,7 +245,7 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       dataDir: path.join(dataRoot, 'boundless'),
       shimDir: shims('boundless'),
       runtime: () => ({ exe: loveExe(app, eng), args: [] }),
-      saveRoot: () => path.join(app.getPath('appData'), process.platform === 'win32' || process.platform === 'darwin' ? 'LOVE' : 'love'),
+      saveRoot,
       roms: { folder: roms.folder },
       openPage: (url, o) => boundlessPage(url, o),
       emit, log
@@ -253,7 +256,7 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       server, fetch: (url, o) => net.fetch(url, o),
       dataDir: path.join(dataRoot, 'drop'),
       runtime: () => ({ exe: loveExe(app, eng), args: [] }),
-      saveRoot: () => path.join(app.getPath('appData'), process.platform === 'win32' || process.platform === 'darwin' ? 'LOVE' : 'love'),
+      saveRoot, oldSaveRoot: () => oldLoveSaveRoot(folders()),
       emit, log
     }),
     // Club Penguin (app build 24): the Flash game on Ruffle's desktop program; the app stands in for the local Waddle
