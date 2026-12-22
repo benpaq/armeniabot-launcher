@@ -135,7 +135,27 @@ function createBoundless(opts) {
     let page = null;
 
     const state = (st, extra) => emit({ type: 'state', game: GAME, state: st, ...extra });
-    function send(op, name, data) { if (S.conn && !S.conn.destroyed) S.conn.write(frame(op, name, data)); }
+    // (while the game isn't reading, paused or the PC asleep, only the newest copy of each file waits: sending every
+    // copy piled up gigabytes for the game to work through when it woke, and the system killed it)
+    const waiting = new Map();           // what -> frame, in the order of their last change
+    function send(op, name, data) {
+      const c = S.conn;
+      if (!c || c.destroyed) return;
+      const fr = frame(op, name, data);
+      if (waiting.size || c.writableLength > 256 * 1024) {
+        if (!waiting.size) c.once('drain', () => {
+          if (S.conn !== c || c.destroyed) { waiting.clear(); return; }
+          const all = Array.from(waiting.values());
+          waiting.clear();
+          for (const f of all) c.write(f);
+        });
+        const what = op === 'W' || op === 'D' ? '/' + name : op + (name || '');
+        waiting.delete(what);
+        waiting.set(what, fr);
+        return;
+      }
+      c.write(fr);
+    }
     function put(name, data) {
       const b = Buffer.isBuffer(data) ? data : Buffer.from(data);
       box.set(name, b);
@@ -305,6 +325,7 @@ function createBoundless(opts) {
               hello = true;
               if (S.conn && S.conn !== sock) S.conn.destroy();
               S.conn = sock;
+              waiting.clear();
               connected();
               return;
             }
