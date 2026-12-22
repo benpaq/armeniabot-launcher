@@ -65,7 +65,8 @@ function writeCloud(dir, cloud) {
 //   server, fetch(url, o)       the bot and Electron's net.fetch
 //   dataDir                      the app's own folder for this game (packages, the unpacked game, the log)
 //   runtime()                    -> { exe, args } (love.exe)
-//   saveRoot()                   LÖVE's folder of save folders (%APPDATA%\LOVE)
+//   saveRoot()                   LÖVE's folder of save folders (lovesaves.js)
+//   oldSaveRoot()                where the app looked for it before build 58, or null
 //   emit(ev), log
 function createDrop(opts) {
   const { server, fetch, dataDir } = opts;
@@ -99,7 +100,8 @@ function createDrop(opts) {
   function createSession({ ticket, rt }) {
     const uid = /^(\d+)\./.exec(ticket)[1];
     const base = `${server}/drop/`;
-    const api = call => `${base}api/${call}?t=${encodeURIComponent(ticket)}`;
+    let pass = ticket;                             // (the bot gives the next one when this one is half used up: api/live)
+    const api = call => `${base}api/${call}?t=${encodeURIComponent(pass)}`;
     const identity = `armeniabot-drop-${uid}`;
     const saveDir = path.join(opts.saveRoot(), identity);
     const atFile = path.join(dataDir, `cloud-at-${uid}.json`);
@@ -113,12 +115,26 @@ function createDrop(opts) {
     let blind = false, lastSig = null, busy = null, localNewest = false;
     const myAt = () => { try { return Number(JSON.parse(fs.readFileSync(atFile, 'utf8')).at) || 0; } catch { return 0; } };
     const setAt = at => { try { fs.writeFileSync(atFile, JSON.stringify({ at })); } catch { /* fine */ } };
+    // (Linux, before build 58: the bot's save went into a folder the game never read, and this app still noted down
+    // that it had it. So once: the bot's save is taken if there is one, and what was played here is kept aside.)
+    function leaveOldFolder() {
+      const root = opts.oldSaveRoot && opts.oldSaveRoot();
+      const old = root && path.join(root, identity);
+      if (!old || path.resolve(old) === path.resolve(saveDir) || !fs.existsSync(old)) return;
+      try {
+        if (walkSave(saveDir).length) fs.cpSync(saveDir, path.join(dataDir, `kept-${uid}-${Date.now()}`), { recursive: true });
+        fs.rmSync(atFile, { force: true });
+        fs.renameSync(old, `${old}-old-${Date.now()}`);
+        gameLog('[cloud] the save folder moved to where the game keeps it');
+      } catch (err) { gameLog(`[cloud] the old save folder: ${err.message}`); }
+    }
     async function pullSave() {
       try {
         const r = await withTimeout(fetch(api('save'), { cache: 'no-store' }), 25000);
-        if (r.status === 204) { localNewest = true; gameLog('[cloud] nothing on the bot yet'); return; }
+        if (r.status === 204) { leaveOldFolder(); localNewest = true; gameLog('[cloud] nothing on the bot yet'); return; }
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const c = await r.json();
+        if (c && c.at && c.files) leaveOldFolder();
         if (c && c.at && c.files && c.at > myAt()) {
           writeCloud(saveDir, c);
           setAt(c.at);
@@ -222,19 +238,40 @@ function createDrop(opts) {
         writeIn('ggd_board.json', JSON.stringify(await r.json()));
       } catch { writeIn('ggd_board.json', JSON.stringify({ error: 'offline', modes: [], overall: [] })); }
     }
-    async function score(d, tries = 0) {
-      try {
-        const r = await withTimeout(fetch(api('score'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) }), 15000);
-        const j = await r.json();
-        gameLog(`[score] ${d.mode}: ${j.better ? 'new best' : 'not better'}, #${j.place} of ${j.of}`);
-        if (j && j.first) tellGame({ do: 'first', text: `You're #1 in ${d.title}!` });
-      } catch (err) {
-        gameLog(`[score] couldn't send it: ${err.message}`);
-        // (the bot restarting: a best score isn't lost over it)
-        if (tries < 4 && !S.over) { setTimeout(() => score(d, tries + 1), 5000 * (tries + 1)).unref(); return; }
-      }
-      pushSave();
-      board();
+    // Finished games wait in a file until the bot has them: one that ended while the bot was restarting, or just before
+    // the game was closed, was lost. (g: the bot counts each game once, also when only its answer got lost)
+    const scoresFile = path.join(dataDir, `scores-${uid}.json`);
+    let scoreQ = [], sending = null;
+    try { const l = JSON.parse(fs.readFileSync(scoresFile, 'utf8')); if (Array.isArray(l)) scoreQ = l; } catch { /* none waiting */ }
+    const keepScores = () => { try { fs.writeFileSync(scoresFile, JSON.stringify(scoreQ)); } catch { /* fine */ } };
+    function score(d) {
+      scoreQ.push({ ...d, g: crypto.randomBytes(8).toString('hex') });
+      if (scoreQ.length > 50) scoreQ.shift();
+      keepScores();
+      return sendScores();
+    }
+    function sendScores() {
+      if (sending || !scoreQ.length) return sending || Promise.resolve();
+      sending = (async () => {
+        while (scoreQ.length) {
+          const d = scoreQ[0];
+          const r = await withTimeout(fetch(api('score'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) }), 15000);
+          if (!r.ok && r.status !== 400) throw new Error(`HTTP ${r.status}`);     // (400: not one it can count)
+          const j = r.ok ? await r.json() : {};
+          scoreQ = scoreQ.filter(x => x !== d);
+          keepScores();
+          gameLog(`[score] ${d.mode}: ${j.better ? 'new best' : 'not better'}, #${j.place} of ${j.of}`);
+          if (j.first) tellGame({ do: 'first', text: `You're #1 in ${d.title}!` });
+        }
+      })().catch(err => gameLog(`[score] couldn't send it, trying again soon: ${err.message}`))
+        .then(() => { sending = null; pushSave(); return board(); });
+      return sending;
+    }
+    // "playing now" in the library, and the next pass
+    async function live() {
+      const r = await withTimeout(fetch(api('live'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }), 15000);
+      const j = r.ok ? await r.json() : {};
+      if (typeof j.t === 'string' && j.t.startsWith(`${uid}.`)) pass = j.t;
     }
 
     S.start = async () => {
@@ -311,7 +348,7 @@ function createDrop(opts) {
     const VS = { on: false, k: '', op: null, conf: '{}', m: null, out: [], since: 0, chunks: [], fin: null, n: 0, busy: false, fails: 0, last: null, timer: null };
     function vsWrite(r) {
       VS.n++;
-      const o = { n: VS.n, k: VS.k, state: r.state, waiting: r.waiting, want: r.want, m: r.m, chunks: VS.chunks, oppFin: r.oppFin, oppLeft: r.oppLeft, rematch: r.rematch, err: r.err };
+      const o = { n: VS.n, k: VS.k, state: r.state, waiting: r.waiting, want: r.want, m: r.m, chunks: VS.chunks, oppFin: r.oppFin, oppLeft: r.oppLeft, youLeft: r.youLeft, rematch: r.rematch, err: r.err };
       VS.last = o;
       writeIn('ggd_vs.json', JSON.stringify(o));
     }
@@ -319,14 +356,16 @@ function createDrop(opts) {
       if (!VS.on || VS.busy || S.over) return;
       VS.busy = true;
       const sentOp = VS.op;
-      const body = { op: VS.op || 'poll', m: VS.m || undefined, since: VS.since, out: VS.out.slice(0, 200), fin: VS.fin || undefined };
+      const k = VS.k;
+      const body = { op: VS.op || 'poll', k, m: VS.m || undefined, since: VS.since, out: VS.out.slice(0, 200), fin: VS.fin || undefined };
       if (sentOp === 'join' || sentOp === 'rematch') body.conf = VS.conf;
       try {
         const res = await withTimeout(fetch(api('vs'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), 8000);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const r = await res.json();
         VS.fails = 0;
-        if (!VS.on) return;
+        // (an answer about the match before this search: taking it for the new one started the old match again)
+        if (!VS.on || VS.k !== k) return;
         if (sentOp && VS.op === sentOp) VS.op = null;
         if (r.m && r.m.id !== VS.m) { VS.m = r.m.id; VS.since = 0; VS.chunks = []; gameLog(`[vs] match ${r.m.id}`); }
         if (typeof r.got === 'number') VS.out = VS.out.filter(c => c.i > r.got);
@@ -334,7 +373,7 @@ function createDrop(opts) {
         vsWrite(r);
       } catch (err) {
         VS.fails++;
-        if (VS.on && VS.fails === 25) { gameLog(`[vs] can't reach the bot: ${err.message}`); vsWrite({ ...(VS.last || { state: 'queue' }), err: 'offline' }); }
+        if (VS.on && VS.fails % 25 === 0) { if (VS.fails === 25) gameLog(`[vs] can't reach the bot: ${err.message}`); vsWrite({ ...(VS.last || { state: 'queue' }), err: 'offline' }); }
       } finally { VS.busy = false; }
     }
     function vsStop() {
@@ -354,7 +393,7 @@ function createDrop(opts) {
       } else if (d.op === 'fin') {
         VS.fin = String(d.fin || 'lose');
       } else if (d.op === 'leave') {
-        if (VS.on) fetch(api('vs'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'leave' }) }).catch(() => {});
+        if (VS.on) fetch(api('vs'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'leave', k: VS.k }) }).catch(() => {});
         vsStop();
         vsWrite({ state: 'off' });
       }
@@ -375,12 +414,15 @@ function createDrop(opts) {
     }
 
     every(15000, () => { if (S.conn) pushSave(); });
+    every(10000, () => { if (S.conn) sendScores(); });
+    every(30000, () => { if (S.conn) live().catch(() => {}); });
 
     let endedOnce = false;
     async function ended(code) {
       if (endedOnce || S.over) return;             // (S.over: it failed, and the library was told)
       endedOnce = true;
-      if (VS.on) { fetch(api('vs'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'leave' }) }).catch(() => {}); vsStop(); }
+      if (VS.on) { fetch(api('vs'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'leave', k: VS.k }) }).catch(() => {}); vsStop(); }
+      await Promise.race([sendScores(), sleep(6000)]).catch(() => {});
       await pushThen().catch(() => {});
       finish();
       emit({ type: 'ended', game: GAME, code, crashed });

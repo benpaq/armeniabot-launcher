@@ -146,8 +146,10 @@ function bundleFiles(bundle, decode) {
   const files = {};
   const pic = (url, w, h) => { if (!url) return null; let img = null; try { img = decode(url); } catch { img = null; } return img ? scaleNearest(img, w, h) : null; };
   files['creator/wipe.txt'] = Buffer.from(String(Number(bundle.wipe) || 0));
-  const mons = bundle.mons || [];
-  for (const m of mons) {
+  // (gone: creations deleted in the Creator that this player's save still has. The game needs their pictures and stats
+  // too: drawing a Pokémon it knows nothing about stopped it for good)
+  const mons = bundle.mons || [], gone = bundle.gone || [];
+  for (const m of mons.concat(gone)) {
     const f = m.files || {};
     const d = `creator/${m.id}`;
     const pics = [pic(f.front, 64, 64), pic(f.back, 64, 64), pic(f.front_shiny, 64, 64), pic(f.back_shiny, 64, 64), pic(f.icon, 32, 32)];
@@ -177,16 +179,17 @@ function bundleFiles(bundle, decode) {
     if (px) files[`creator/art/${key}.rgba`] = px;
   }
   const a = bundle.assign || {};
-  const pack = {
-    owner: bundle.owner || '',
-    mons: mons.map(m => ({ id: m.id, name: capWords(m.name), types: m.types, abilities: m.abilities, nature: m.nature, stats: m.stats,
+  const packMon = m => ({ id: m.id, name: capWords(m.name), types: m.types, abilities: m.abilities, nature: m.nature, stats: m.stats,
       moves: m.moves, growth: m.growth, catchRate: m.catchRate, expYield: m.expYield, gender: m.gender,
       category: capWords(m.category), height: Math.max(1, Math.round((+m.height || 1) * 10)), weight: Math.max(1, Math.round((+m.weight || 20) * 10)),
       credit: m.credit, blurb: m.blurb || '',
       evos: m.evos || [], frontY: m.frontY || 0, anim: m.anim == null ? null : m.anim, introFrames: m.introFrames || 0, introFps: m.introFps || 15, introSound: !!m.introSound, introMode: m.introMode === 'before' ? 'before' : 'together', backAnim: m.backAnim == null ? null : m.backAnim,
       cryEnv: m.anim === 'cry' && m.files && m.files.cry ? cryEnvelope(b64bytes(m.files.cry)) : null,
       backY: m.backY || 0,
-      theme: m.hasTheme && m.theme ? { loopStart: m.theme.loopStart || 0, loopEnd: m.theme.loopEnd || 0 } : null })),
+      theme: m.hasTheme && m.theme ? { loopStart: m.theme.loopStart || 0, loopEnd: m.theme.loopEnd || 0 } : null });
+  const pack = {
+    owner: bundle.owner || '',
+    mons: mons.map(packMon), gone: gone.map(packMon), nextId: Number(bundle.nextId) || 0,
     wild: a.wild || {}, trainers: a.trainers || {}, gifts: a.gifts || {}, starters: a.starters || [], story: a.story || {},
     trainerNames: a.names || {},
     // Creator build 22: the player's own songs (songFiles fetches the files once the game runs)
@@ -279,13 +282,15 @@ function createCreator(opts) {
     // the game writes (coop_cloudsave) goes up. If the bot can't be asked, this PC's own save plays and nothing goes
     // up this time (blind), so an old save never lands on top of a newer one.
     let cloudText = null, blind = false, cloudUp = null, cloudBusy = null;
+    let cloudAt = '', cloudFails = 0;            // (the time of the bot's save as this game last knew it)
+    const savedAtOf = t => { const m = /\n  meta = \{[\s\S]*?\n    savedAt = (\d+)/.exec(t || ''); return m ? m[1] : ''; };
     async function getSave() {
       const from = Date.now();
       for (let tries = 1; ; tries++) {
         try {
           const r = await Promise.race([fetch(`${base}save?${q}`, { cache: 'no-store' }), limit(25000).then(() => { throw new Error('no answer'); })]);
-          if (r.status === 200) { cloudText = await r.text(); return; }
-          if (r.status === 204) { cloudText = ''; return; }
+          if (r.status === 200) { cloudText = await r.text(); cloudAt = savedAtOf(cloudText); return; }
+          if (r.status === 204) { cloudText = ''; cloudAt = ''; return; }
           throw new Error(`HTTP ${r.status}`);
         } catch (err) {
           if (Date.now() - from >= 70000) {
@@ -304,9 +309,18 @@ function createCreator(opts) {
       if (cloudBusy) return cloudBusy;
       const body = text('coop_cloudsave');
       if (!body || body === cloudUp) return Promise.resolve();
-      cloudBusy = fetch(`${base}save?${q}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body })
-        .then(r => { if (r.ok) { cloudUp = body; gameLog(`[cloud] save sent up (${body.length} bytes)`); } else gameLog(`[cloud] the bot said ${r.status}`); },
-          err => gameLog(`[cloud] couldn't send the save: ${err.message}`))
+      // (w: the admins' wipe number this game started with, at: the bot's save as this game knows it. An older bot
+      // doesn't look at them)
+      const failed = why => {
+        gameLog(`[cloud] couldn't send the save: ${why}`);
+        if (++cloudFails === 10) toast('other', 'Your save hasn\'t reached the bot', 'It\'s safe on this PC. Still trying.');
+      };
+      cloudBusy = fetch(`${base}save?${q}&w=${Number(bundle.wipe) || 0}&at=${cloudAt}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body })
+        .then(r => {
+          if (r.ok) { cloudUp = body; cloudAt = savedAtOf(body); cloudFails = 0; gameLog(`[cloud] save sent up (${body.length} bytes)`); }
+          else if (r.status === 409) { blind = true; gameLog('[cloud] this run was wiped by an admin'); toast('other', 'An admin wiped this run', 'Open the game again to start fresh.'); }
+          else failed(`the bot said ${r.status}`);
+        }, err => failed(err.message))
         .then(() => { cloudBusy = null; });
       return cloudBusy;
     }
@@ -561,7 +575,9 @@ function createCreator(opts) {
       sock.onclose = e => {
         if (W.ws !== sock) return;
         W.ws = null; W.watchers = 0; clearInterval(W.timer); W.timer = null;
-        if (!(e && e.code === 4000)) watchRetry();             // 4000: this player opened the game somewhere else
+        if (!(e && e.code === 4000)) return watchRetry();
+        // 4000: this player opened the game somewhere else (both would go on saving over each other without a word)
+        toast('other', 'Custom Emerald is open twice', 'Another window or device has it open too. Whichever saves last is the save you keep.');
       };
       sock.onerror = () => { try { sock.close(); } catch { /* gone */ } };
     }
