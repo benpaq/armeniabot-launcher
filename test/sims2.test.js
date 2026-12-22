@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { createSims2, readXbe, findDisc } = require('../src/native/sims2');
+const { createSims2Ach } = require('../src/native/sims2ach');
 
 const TOOLS = path.join(__dirname, 'fixtures', 'fake-sims2-tools.js');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'sims2-'));
@@ -61,12 +62,17 @@ function engines(root) {
   return { rt, tc };
 }
 
-// a stand-in bot: GET/POST /api/sims2/pcsave
+// a stand-in bot: GET/POST /api/sims2/pcsave, POST /api/ach/unlock (the achievements, kept in bot.ach)
 function fakeBot(opts = {}) {
-  const bot = { saved: null, posts: 0, gets: 0 };
+  const bot = { saved: null, posts: 0, gets: 0, ach: [] };
   bot.fetch = async (url, o = {}) => {
-    assert.ok(url.endsWith('/api/sims2/pcsave'));
     assert.strictEqual(o.headers.Authorization, 'Bearer tok');
+    if (url.endsWith('/api/ach/unlock')) {
+      assert.strictEqual(o.method, 'POST');
+      bot.ach.push(JSON.parse(o.body));
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }
+    assert.ok(url.endsWith('/api/sims2/pcsave'));
     if (opts.missing) return { ok: false, status: 404, json: async () => ({}) };
     if (o.method === 'POST') {
       bot.posts++;
@@ -91,6 +97,7 @@ function session(root, bot, env = {}) {
     xbeSha1: SHA, cpus: 2,
     tools: () => ({ cxx: [process.execPath, TOOLS, 'cxx'], recomp: [process.execPath, TOOLS, 'recomp'] }),
     runtime: exe => ({ exe: process.execPath, args: [TOOLS, 'game', exe] }),
+    watchEvery: 40,
     pickDisc: async () => null,
     openWindow: hooks => { windowHooks = hooks; return { send: v => views.push(v), show() {}, hide() {}, close() { hooks.closed(); }, owns: () => false }; },
     token: async () => 'tok',
@@ -191,4 +198,58 @@ test('no disc: the window asks for one; a part that doesn\'t compile says so; an
   assert.ok(S.events.some(e => e.type === 'ended'));
   assert.strictEqual(bot.posts, 0);
   assert.ok(fs.existsSync(path.join(root, 'data', 'run', 'hdd', 'E', 'UDATA', '4541038b', 'slot', 'save.bin')));
+});
+
+test('achievements on PC: what the game reads goes to the bot as the browser version\'s page sends it', async () => {
+  const root = tmp();
+  fs.mkdirSync(path.join(root, 'roms'));
+  fakeDisc(path.join(root, 'roms', 'Sims 2.iso'), XBE);
+  const bot = fakeBot();
+  // the title screen (12:34:56, money 0), then a lot: 11 PM with 60,000, the clock moves, a save, then a night's sleep to 3:30 AM
+  const S = session(root, bot, { FAKE_PARTS: '1', FAKE_CHANGE: '', FAKE_WATCH: '12 34 56 0;23 0 0 60000;23 10 0 60000;save;x;x;x;x;x;x;x;3 30 0 60000', FAKE_STEP_MS: '60' });
+  await S.play();
+  delete process.env.FAKE_WATCH;
+  const ids = bot.ach.map(a => a.id);
+  assert.deepStrictEqual(bot.ach.filter(a => a.type === 'unlock').map(a => a.id).sort(), ['S2-1', 'S2-14', 'S2-15', 'S2-2'].sort());
+  assert.deepStrictEqual(bot.ach.find(a => a.id === 'S2-5'), { type: 'add', id: 'S2-5', by: 1, goal: 7 });
+  assert.ok(!ids.includes('S2-3') && !ids.includes('S2-4'));
+  assert.strictEqual(ids.filter(id => id === 'S2-1').length, 1, 'once a session');
+  const log = fs.readFileSync(path.join(root, 'data', 'sims2-native.log'), 'utf8');
+  assert.match(log, /\[ach\] money found/);
+});
+
+test('achievements on PC: the rules, and no money ones when the money isn\'t where the browser version has it', () => {
+  const got = [];
+  const A = createSims2Ach({ give: id => got.push(id), count: (id, goal) => got.push(`${id}+/${goal}`) });
+  let t = 1e6;
+  const at = (line, dt = 1000) => { t += dt; A.line(line, t); };
+  at('1 12 34 56 0');            // title: money 0 = found
+  assert.strictEqual(A.money, 'ok');
+  at('2 8 0 0 600000');          // a lot loads in: not a move yet
+  assert.deepStrictEqual(got, []);
+  at('2 8 0 0 600000');          // same seq: nothing new
+  at('3 8 0 30 600000');         // the clock moved
+  assert.deepStrictEqual(got.sort(), ['S2-1', 'S2-2', 'S2-3'].sort());
+  got.length = 0;
+  at('4 8 1 0 10'); at('5 8 1 30 0'); at('6 8 2 0 0'); at('7 8 2 30 0');
+  assert.deepStrictEqual(got.filter(x => x === 'S2-4'), ['S2-4'], 'Broke after 3 s at 0');
+  // Night Owl: a night slept through jumps the clock from 1 AM to 7 AM in one look
+  got.length = 0;
+  at('8 1 0 0 0'); at('9 7 0 0 0');
+  assert.ok(got.includes('S2-15'));
+  A.saved(t);
+  assert.ok(got.includes('S2-14'));
+  assert.ok(!createSims2Ach({ give() {}, count() {} }).onLot(t), 'no lot yet: no Safe and Sound');
+  A.minute();
+  assert.ok(got.includes('S2-17+/600'));
+
+  // a build that keeps the money somewhere else: the title screen shows something there, so no money achievements
+  const got2 = [];
+  const B = createSims2Ach({ give: id => got2.push(id), count() {} });
+  B.line('1 12 34 56 4242', 1); B.line('2 9 0 0 900000', 1000); B.line('3 9 0 30 900000', 2000);
+  assert.strictEqual(B.money, 'off');
+  assert.deepStrictEqual(got2, ['S2-1']);
+  // garbage from a menu (no clock): nothing
+  B.line('4 99 0 0 0', 3000); B.line('nonsense', 4000);
+  assert.deepStrictEqual(got2, ['S2-1']);
 });

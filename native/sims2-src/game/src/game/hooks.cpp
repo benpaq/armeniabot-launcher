@@ -28,13 +28,14 @@
 // only the quantisation after it, exactly as in The Urbz (D:/Urbz/src/game/hooks.cpp).
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
 #include "cpu/x86_ops.h"
 #include "xdk/hle.h"
 #ifdef __EMSCRIPTEN__
-#include <chrono>
 #include "core/coop.h"
 #include <cmath>
 
@@ -67,6 +68,25 @@ double TimeSick() {
 bool HookOff(const char* name) {
     const char* v = std::getenv(name);
     return v && v[0] && std::strcmp(v, "0") != 0;
+}
+
+// Achievements on the PC port (the app's src/native/sims2ach.js): SIMS2_WATCH names a file that gets, once a second,
+// "<seq> <hour> <minute> <second> <money>": the lot's clock in the game's own image (0x34A360, 0x34A33C, 0x34A348)
+// and the money the game's display reads (0x833C085C), the same numbers the browser version's page reads
+// (the bot's sims2/web/play.js achWatch). Only read here, never written. Unset (the browser build, a run by hand): off.
+void Watch(uint8_t* base) {
+    static const char* path = std::getenv("SIMS2_WATCH");
+    if (!path || !path[0]) return;
+    static std::chrono::steady_clock::time_point next{};
+    static uint32_t seq = 0;
+    const auto now = std::chrono::steady_clock::now();
+    if (now < next) return;
+    next = now + std::chrono::seconds(1);
+    char line[96];
+    const int n = std::snprintf(line, sizeof line, "%u %d %d %d %d\n", ++seq, int32_t(X86_MEM32(0x34A360u)),
+                                int32_t(X86_MEM32(0x34A33Cu)), int32_t(X86_MEM32(0x34A348u)), int32_t(X86_MEM32(0x833C085Cu)));
+    if (n <= 0) return;
+    if (FILE* f = std::fopen(path, "wb")) { std::fwrite(line, 1, size_t(n), f); std::fclose(f); }
 }
 }  // namespace
 
@@ -111,6 +131,7 @@ bool HookOff(const char* name) {
 //   both (the smoothing caller's history is left for sub_001C2520 / sub_001C2750 to maintain).
 X86_FUNC(__imp__sub_001C2400);
 X86_FUNC(sub_001C2400) {
+    Watch(base);  // (achievements on the PC port: once a second, off unless SIMS2_WATCH is set)
     if (HookOff("SIMS2_NO_STEP")) { __imp__sub_001C2400(ctx, base); return; }
     constexpr double kTick = 0.001;  // seconds per tick, 1/60 before this
     constexpr int kMaxTicks = 250;   // 0.25 s, the engine's own ceiling of 15 ticks of 1/60 s

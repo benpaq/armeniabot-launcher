@@ -33,6 +33,7 @@ const os = require('os');
 const zlib = require('zlib');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
+const { createSims2Ach } = require('./sims2ach');
 
 const GAME = 'sims2';
 const XBE_SHA1 = '16f9e41ce26c315a758f25d43ba1fa9d3809d1ad';
@@ -40,6 +41,7 @@ const SECTOR = 2048;
 const MAGIC = 'MICROSOFT*XBOX*MEDIA';
 const DISC_NAME = /\.(iso|xiso|img|bin)$/i;
 const SYNC_EVERY = 3 * 60 * 1000;
+const WATCH_EVERY = 1000;   // (achievements: the game writes what it reads to run\s2watch.txt once a second; sims2ach.js)
 const MAX_SAVES = 96 * 1024 * 1024;
 
 const sha1 = buf => crypto.createHash('sha1').update(buf).digest('hex');
@@ -176,7 +178,7 @@ function newestIn(root) {
 // opts: server, fetch, dataDir, engineDir(name) (where the 'sims2' and 'mingw' engines are), roms: { folder },
 // pickDisc() -> a path or null, openWindow(hooks) -> the app's Sims 2 window, token() -> the library's sign-in,
 // emit, log; for tests: tools() -> { cxx, recomp } (a compiler and a recompiler that run on this computer),
-// runtime(exe) -> { exe, args } (a stand-in for the game), cpus
+// runtime(exe) -> { exe, args } (a stand-in for the game), cpus, watchEvery (ms between looks at the game's watch file)
 function createSims2(opts) {
   const { server, dataDir, emit = () => {}, log = console } = opts;
   const want = opts.xbeSha1 || XBE_SHA1;          // (tests: a stand-in disc)
@@ -189,6 +191,7 @@ function createSims2(opts) {
   const discFile = path.join(dataDir, 'disc.json');
   const savesFile = path.join(dataDir, 'saves.json');
   const savesDir = () => path.join(runDir, 'hdd', 'E');
+  const watchFile = path.join(runDir, 's2watch.txt');
   let session = null;
 
   function gameLog(line) {
@@ -389,6 +392,37 @@ function createSims2(opts) {
     } catch (err) { gameLog(`[saves] sending (${why}) failed: ${err.message}`); return false; }
   }
 
+  // ---- achievements: the library's own route, as the browser version's page uses it (the bot keeps them and the
+  // library shows the pop-up from its next /api/live). Each once a session; a counted one each time.
+  async function sendAch(S, body) {
+    const t = await token();
+    if (!t) return false;
+    try {
+      const r = await fetch(`${server}/api/ach/unlock`, { method: 'POST', headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) { gameLog(`[ach] ${body.id}: the bot said ${r.status}`); return false; }
+      gameLog(`[ach] ${body.id}${body.goal ? ' +1' : ''}`);
+      return true;
+    } catch (err) { gameLog(`[ach] ${body.id}: ${err.message}`); return false; }
+  }
+  function watchAchievements(S) {
+    const sent = new Set();
+    const ach = createSims2Ach({
+      give: id => { if (sent.has(id)) return; sent.add(id); sendAch(S, { type: 'unlock', id }).then(ok => { if (!ok) sent.delete(id); }); },
+      count: (id, goal) => { sendAch(S, { type: 'add', id, by: 1, goal }); }
+    });
+    let savedAt = newestIn(savesDir()), ticks = 0, said = '';
+    S.watch = setInterval(() => {
+      ticks++;
+      let text = '';
+      try { text = fs.readFileSync(watchFile, 'utf8'); } catch { /* not yet */ }
+      if (text) ach.line(text);
+      if (ach.money !== said) { said = ach.money; if (said !== 'unknown') gameLog(`[ach] money ${said === 'ok' ? 'found' : 'not where the browser version has it: no money achievements this time'}`); }
+      if (ticks % 60 === 0) ach.minute();
+      if (ticks % 5 === 0) { const n = newestIn(savesDir()); if (n > savedAt) { savedAt = n; ach.saved(); } }
+    }, opts.watchEvery || WATCH_EVERY);
+    return ach;
+  }
+
   // ---- a session: the window, the disc, the build, the game, the saves
   function launch() {
     if (session && !session.over) { session.front(); return { ok: true, already: true }; }
@@ -470,7 +504,8 @@ function createSims2(opts) {
     }
 
     function start(disc) {
-      const env = { ...process.env, SIMS2_DISC: disc, SIMS2_QUIET: '1' };
+      const env = { ...process.env, SIMS2_DISC: disc, SIMS2_QUIET: '1', SIMS2_WATCH: path.basename(watchFile) };   // (beside it: the game runs in runDir; a name, so no path in a code page)
+      try { fs.rmSync(watchFile, { force: true }); } catch { /* fine */ }
       const c = opts.runtime ? opts.runtime(exePath) : { exe: exePath, args: [] };
       gameLog(`---- start ${new Date().toISOString()} (saves: ${S.cloud || 'this PC'})`);
       let p;
@@ -480,10 +515,11 @@ function createSims2(opts) {
       state('running', { note: 'Playing on PC' });
       if (win) win.hide();
       S.timer = setInterval(() => { pushSaves(S, 'while playing'); }, SYNC_EVERY);
+      watchAchievements(S);
       p.on('error', err => { gameLog(`[start] ${err.message}`); S.proc = null; S.status('The game didn\'t start', err.message, null, { error: true }); if (win) win.show(); });
       p.on('exit', async (code, sig) => {
         S.proc = null;
-        clearInterval(S.timer);
+        clearInterval(S.timer); clearInterval(S.watch);
         gameLog(`---- the game ended (${code === null ? sig : code})`);
         S.code = code;
         if (code === 2) { if (win) win.show(); S.status('Where\'s your disc?', 'The game couldn\'t read your disc image. Pick it again.', null, { pick: true, error: true }); try { fs.rmSync(discFile); } catch { /* fine */ } return; }
@@ -497,7 +533,7 @@ function createSims2(opts) {
     function end(why) {
       if (S.over) return;
       S.over = true;
-      clearInterval(S.timer);
+      clearInterval(S.timer); clearInterval(S.watch);
       gameLog(`[end] ${why}`);
       if (S.proc) { try { S.proc.kill(); } catch { /* gone */ } }
       if (win) { const w = win; win = null; try { w.close(); } catch { /* gone */ } }
