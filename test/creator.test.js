@@ -118,8 +118,8 @@ test('a whole session: the bot\'s save goes in before the start, every save the 
     if (p === 'game.data') return res.end(blob);
     if (p === 'bundle') return res.end(JSON.stringify(bundle));
     if (p === 'config.json') return res.end('{}');
-    if (p === 'save' && req.method === 'GET') return res.end('THE BOT SAVE');
-    if (p === 'save' && req.method === 'POST') { let s = ''; req.on('data', c => (s += c)); req.on('end', () => { bot.saves.push(s); res.end('ok'); }); return; }
+    if (p === 'save' && req.method === 'GET') return res.end('return {\n  meta = {\n    savedAt = 1700000000,\n  },\n}');
+    if (p === 'save' && req.method === 'POST') { let s = ''; req.on('data', c => (s += c)); req.on('end', () => { bot.saves.push(s); bot.query = [u.searchParams.get('w'), u.searchParams.get('at')]; res.end('ok'); }); return; }
     res.writeHead(404); res.end();
   });
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
@@ -141,7 +141,8 @@ test('a whole session: the bot\'s save goes in before the start, every save the 
   srv.close();
   const log = fs.readFileSync(c.logFile, 'utf8');
   const seen = JSON.parse(/seen (\{.*\})/.exec(log)[1]);
-  assert.strictEqual(seen.cloud, 'THE BOT SAVE');
+  assert.match(seen.cloud, /savedAt = 1700000000/);
+  assert.deepStrictEqual(bot.query, ['0', '1700000000'], 'the bot hears which of its saves this one follows');
   assert.deepStrictEqual(bot.saves, ['SAVE ONE'], 'the save went up once, before the window closed');
   const types = events.map(e => e.type);
   assert.ok(types.indexOf('close') < types.indexOf('ended'));
@@ -161,4 +162,15 @@ test('custom music: songs and battle themes go in pack.lua, and are fetched them
   assert.deepStrictEqual(jobs.map(j => j.name), ['creator/8/theme.wav', 'creator/music/474.wav', 'creator/music/359.wav']);
   assert.deepStrictEqual(jobs.map(j => j.url), ['theme/8', 'song/474', 'song/359']);
   assert.strictEqual(jobs[2].v, 7);
+});
+
+test('a deleted creation the save still has goes to the game too', () => {
+  const bundle = { nextId: 503, mons: [{ id: 501, name: 'blorbo', files: { front: 'F' }, evos: [] }], gone: [{ id: 502, name: 'pyrox', files: { front: 'F' }, evos: [] }] };
+  const files = bundleFiles(bundle, url => (url === 'F' ? solid(64, 64, [200, 0, 0, 255]) : null));
+  assert.strictEqual(files['creator/502/front.rgba'].length, 64 * 64 * 4);
+  const pack = files['creator/pack.lua'].toString();
+  assert.match(pack, /\["gone"\]=\{\{\["id"\]=502,\["name"\]="Pyrox"/);
+  assert.match(pack, /\["nextId"\]=503/);
+  const old = bundleFiles({ mons: [] }, () => null)['creator/pack.lua'].toString();     // (a bot without the list)
+  assert.match(old, /\["gone"\]=\{\},\["nextId"\]=0/);
 });
