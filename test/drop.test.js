@@ -102,6 +102,7 @@ test('native Gold Guy Drop: files, cloud save, sounds, score, #1, leaderboard, b
   assert.ok(!Object.keys(last.files).some(k => k.startsWith('ggd_')));
   // versus: the join with the game's settings, its stream chunk to the bot, the opponent's chunk into ggd_vs.json
   assert.strictEqual(posted.vs[0].op, 'join');
+  assert.ok(posted.vs.every(v => v.k === 'k1'), 'every call says which search it is about');
   assert.strictEqual(posted.vs[0].conf, '{"das":10}');
   assert.ok(posted.vs.some(v => (v.out || []).some(c => c.i === 1 && c.d === 'AQI=')));
   const vs = JSON.parse(fs.readFileSync(path.join(saveDir, 'fake-vs.json'), 'utf8'));
@@ -114,4 +115,51 @@ test('native Gold Guy Drop: files, cloud save, sounds, score, #1, leaderboard, b
   assert.ok(events.some(e => e.type === 'state' && e.state === 'running'));
   assert.ok(!fs.existsSync(path.join(root, 'evil.ogg')));
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(root, 'app', 'cloud-at-100000000000000001.json'), 'utf8')).at, 9000);
+});
+
+test('a score the bot can\'t take waits in a file and goes up at the next start, once', async () => {
+  const love = Buffer.from('this is game.love');
+  const gamejs = `(function(){ loadPackage({"package_uuid":"0fd49e0b-6fa9-4456-b16d-28ecf45005fd","remote_package_size":${love.length},"files":[{"filename":"/game.love","crunched":0,"start":0,"end":${love.length},"audio":false}]});\n})();\n`;
+  let down = true;
+  const scores = [];
+  const srv = http.createServer((req, res) => {
+    const p = new URL(req.url, 'http://x').pathname.replace(/^\/drop\//, '');
+    let s = '';
+    req.on('data', c => (s += c));
+    req.on('end', () => {
+      if (p === 'game.js') return res.end(gamejs);
+      if (p === 'game.data') return res.end(love);
+      if (p === 'api/score') {
+        if (down) { res.writeHead(502); return res.end('<html>'); }
+        scores.push(JSON.parse(s));
+        return res.end('{"better":true,"place":1,"of":1}');
+      }
+      if (p === 'api/save' && req.method === 'GET') { res.writeHead(204); return res.end(); }
+      if (p.startsWith('api/')) return res.end('{}');
+      res.writeHead(404); res.end();
+    });
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'drop-scores-'));
+  process.env.FAKE_DROP_SAVES = path.join(root, 'LOVE');
+  const run = async () => {
+    let done;
+    const ended = new Promise(r => { done = r; });
+    const D = createDrop({ server: `http://127.0.0.1:${srv.address().port}`, fetch: (u, o) => fetch(u, o), dataDir: path.join(root, 'app'),
+      runtime: () => ({ exe: process.execPath, args: [path.join(__dirname, 'fixtures', 'fake-drop.js')] }), saveRoot: () => path.join(root, 'LOVE'),
+      emit: ev => { if (ev.type === 'ended') done(ev); }, log: { info() {}, warn() {}, error() {} } });
+    await D.launch({ ticket: '100000000000000001.x.y' });
+    await ended;
+  };
+  const waiting = () => JSON.parse(fs.readFileSync(path.join(root, 'app', 'scores-100000000000000001.json'), 'utf8'));
+  await run();
+  const kept = waiting();
+  assert.strictEqual(kept.length, 1);
+  down = false;
+  await run();
+  srv.close();
+  assert.strictEqual(scores.length, 2);
+  assert.strictEqual(scores[0].g, kept[0].g);
+  assert.notStrictEqual(scores[0].g, scores[1].g);
+  assert.deepStrictEqual(waiting(), []);
 });
