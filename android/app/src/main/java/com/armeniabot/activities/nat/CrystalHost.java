@@ -128,6 +128,8 @@ public final class CrystalHost {
   }
 
   public synchronized void front() { if (running()) session.front(); }
+  /** The running game has said hello (its window did open). */
+  public synchronized boolean heardFrom() { return running() && session.started > 0; }
   public synchronized void write(String name, String text) { if (running() && "coop_pileback".equals(name)) session.post(() -> session.put(name, text)); }
   public synchronized void toast(String kind, String title, String body) {
     if (!running()) return;
@@ -317,14 +319,19 @@ public final class CrystalHost {
     }
 
     // a (re)start of the game: what the page handed over before LÖVE ran (preRun), then go
-    int started = 0;
+    volatile int started = 0;
     void connected() {
       started++;
       if (started > 1) {           // the game started itself again (a page reload on the web): fresh world list + save
         stopLink(false);
-        worldText = cloudText = null;
-        blind = false;
-        io.execute(() -> { getWorld(); getSave(); post(this::handOver); });
+        // (what a "blind" game saved never goes up, also not after a restart that could reach the bot: build 168's rule.
+        // Any other game's last save goes up before the bot is asked for it, or an older one could come back)
+        cloudThen(() -> {
+          drop("coop_cloudsave");
+          worldText = cloudText = null;
+          blind = false;
+          io.execute(() -> { getWorld(); getSave(); post(this::handOver); });
+        });
         return;
       }
       handOver();
@@ -345,6 +352,7 @@ public final class CrystalHost {
       put("native_chat", "1");
       put("native_os", "android");
       say('G', "");
+      if (!"running".equals(state)) state("running", null);        // (a restart that had to ask for the save more than once)
       if (blind) toast("note", "Couldn't reach the bot for your save", "This is this phone's own copy. Nothing is sent to the bot until you open the game again.");
       startLink();
       later(1500, () -> put("coop_loadtimes", "downloaded=0 files=" + marksFiles + " save=" + marksSave + " native=1 touch=" + (touch ? 1 : 0) + " embedded=0"));
@@ -564,7 +572,7 @@ public final class CrystalHost {
       boolean busy, dead, wsUp;
       int fails, wsTries, wsDrops;
       long nextTry, lastPost, lastMsgAt, lastMoveAt, wsNext, pingAt, lastPing, linkAt, rttMaxAt = System.currentTimeMillis();
-      long rtt = -1, rttMax = -1, postMs = -1;
+      long rtt = -1, rttMax = -1, postMs = -1, heardAt;
       String lastOut, lastPeers = "", lastSend = "", lastSentOut, boot;
       final List<String> recv = new ArrayList<>();
       long recvTop = 0, localSeq = 0;
@@ -634,10 +642,11 @@ public final class CrystalHost {
       String origin = server.replaceAll("^(https?://[^/]+).*$", "$1");
       WebSocket[] me = new WebSocket[1];
       me[0] = http.socket(url, origin, new WebSocketListener() {
-        @Override public void onOpen(WebSocket ws, Response r) { post(() -> { if (L != l || l.ws != me[0]) return; l.wsUp = true; l.wsTries = 0; l.lastPost = 0; l.pingAt = 0; }); }
+        @Override public void onOpen(WebSocket ws, Response r) { post(() -> { if (L != l || l.ws != me[0]) return; l.wsUp = true; l.heardAt = System.currentTimeMillis(); l.wsTries = 0; l.lastPost = 0; l.pingAt = 0; }); }
         @Override public void onMessage(WebSocket ws, String d) {
           post(() -> {
             if (L != l || l.ws != me[0]) return;
+            l.heardAt = System.currentTimeMillis();
             if (d.equals("pong")) {
               if (l.pingAt != 0) { long t = System.currentTimeMillis() - l.pingAt; l.rtt = t; l.rttMax = Math.max(l.rttMax, t); l.pingAt = 0; put("native_ping", String.valueOf(t)); }
               return;
@@ -694,6 +703,14 @@ public final class CrystalHost {
       l.lastSend = send;
       if (!out.equals(l.lastOut)) { l.lastOut = out; l.lastMoveAt = now; }
       String body = out + (send.isEmpty() ? "" : "\n" + send.replaceAll("\n+$", "")) + "\nA " + l.recvTop + (l.boot != null ? " " + l.boot : " none");
+      // the line looks open but nothing came over it for 25 s, not even an answer to a ping (the phone slept, or went from
+      // Wi-Fi to mobile data): a new one now. Android can take many minutes to say so itself
+      if (l.wsUp && l.ws != null && now - l.heardAt > 25000) {
+        WebSocket old = l.ws;
+        gameLog("[link] nothing heard for 25 s: connecting again");
+        wsDown(l, old);
+        old.cancel();
+      }
       if (l.wsUp && l.ws != null) {
         if (now - l.lastPing > 5000 && l.pingAt == 0) { l.lastPing = now; l.pingAt = now; l.ws.send("ping"); }
         else if (l.pingAt != 0 && now - l.pingAt > 10000) { l.rtt = now - l.pingAt; l.rttMax = Math.max(l.rttMax, l.rtt); l.pingAt = 0; }

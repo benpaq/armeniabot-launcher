@@ -24,6 +24,7 @@ if (what === 'recomp') {
     fs.writeFileSync(out, 'EXE ' + lines.filter(l => /\.o$/.test(l)).map(l => path.basename(l)).join(' '));
   } else {
     const src = args[args.indexOf('-c') + 1], obj = args[args.indexOf('-o') + 1];
+    if (process.env.FAKE_SLOW) { const t0 = Date.now(); while (Date.now() - t0 < Number(process.env.FAKE_SLOW)); }
     if (process.env.FAKE_FAIL && src.endsWith(process.env.FAKE_FAIL)) { console.error('error: no'); process.exit(1); }
     fs.writeFileSync(obj, fs.readFileSync(src));
   }

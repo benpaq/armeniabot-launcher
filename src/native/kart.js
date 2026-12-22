@@ -28,6 +28,7 @@ const path = require('path');
 const net = require('net');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
+const { saveBody } = require('../netguard');
 
 const GAME = 'kart';
 const DISC_ID = 'GM4E01';
@@ -317,22 +318,13 @@ function createKart(opts) {
     const r = await fetch(url);
     if (!r.ok || !r.body) throw new Error(`Downloading ${path.basename(url)} failed (${r.status}).`);
     const hash = crypto.createHash('sha256');
-    const out = fs.createWriteStream(to);
     let got = 0;
-    const reader = r.body.getReader();
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (building && building.cancelled) throw new Error('cancelled');
-        hash.update(value);
-        got += value.length;
-        if (!out.write(value)) await new Promise(res => out.once('drain', res));
-        onBytes(got);
-      }
-    } finally {
-      await new Promise(res => out.end(res));
-    }
+    await saveBody(r.body, to, value => {
+      if (building && building.cancelled) throw new Error('cancelled');
+      hash.update(value);
+      got += value.length;
+      onBytes(got);
+    });
     if (got !== size || hash.digest('hex') !== sha256) throw new Error(`${path.basename(url)} came down damaged. Try again.`);
   }
   const toolDir = name => path.join(toolsDir, `${name}-${TOOLS[name].version}`);
@@ -376,6 +368,8 @@ function createKart(opts) {
   // a tool run, its output into the build log (and each line to onLine)
   function run(exe, args, { env, onLine }) {
     return new Promise((resolve, reject) => {
+      // (stopped between two steps, while files were unpacked or copied: there was no program to stop then)
+      if (building && building.cancelled) { reject(new Error('cancelled')); return; }
       gameLog(`> ${path.basename(exe)} ${args.join(' ')}`, buildLog);
       const p = spawn(exe, args, { cwd: work, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
       if (building) building.proc = p;

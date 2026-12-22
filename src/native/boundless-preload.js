@@ -76,6 +76,7 @@ function look() {
   if (buttons !== lastButtons) { lastButtons = buttons; ipcRenderer.send('boundless:buttons', buttons); }
 }
 window.addEventListener('DOMContentLoaded', () => {
+  if (!/^https?:$/.test(location.protocol)) return;       // (the app's own "can't reach it" page: it stays on screen)
   new MutationObserver(look).observe(document.body, { attributes: true, subtree: true, childList: true, attributeFilter: ['hidden', 'class', 'style'] });
   setInterval(look, 500);
   look();

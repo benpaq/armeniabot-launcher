@@ -42,6 +42,23 @@ function zip(root, list, to) {
   });
 }
 
+// the zip already on the releases repo, or null when there is none (404). Any other answer is asked again and then
+// stops the build: a new zip made because GitHub had a hiccup isn't published (its tag is there already), and if it
+// isn't the same to the byte, every PC with this build would find that engine's download "damaged"
+async function published(url) {
+  let why = '';
+  for (let i = 0; i < 4; i++) {
+    if (i) await new Promise(r => setTimeout(r, 3000 * i));
+    try {
+      const r = await fetch(url);
+      if (r.ok) return Buffer.from(await r.arrayBuffer());
+      if (r.status === 404) return null;
+      why = `HTTP ${r.status}`;
+    } catch (err) { why = err.message; }
+  }
+  throw new Error(`Couldn't tell whether ${url} is there (${why}).`);
+}
+
 async function main() {
   fs.mkdirSync(out, { recursive: true });
   const manifest = {};
@@ -65,10 +82,7 @@ async function main() {
     const base = process.env.ENGINES_BASE_URL || '';
     const url = base ? `${base.replace(/\/?$/, '/')}${file}` : `https://github.com/${repo}/releases/download/${tag}/${file}`;
     let buf = null;
-    if (!base) try {
-      const r = await fetch(url);
-      if (r.ok) buf = Buffer.from(await r.arrayBuffer());
-    } catch { /* not reachable: made again */ }
+    if (!base) buf = await published(url);
     if (buf) console.log(`${name} ${version}: already on ${repo} (${buf.length} bytes)`);
     else {
       const to = path.join(out, file);

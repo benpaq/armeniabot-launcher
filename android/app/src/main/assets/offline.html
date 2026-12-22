@@ -11,4 +11,11 @@
   <p>Check your internet connection, or the bot may be restarting. Try again in a moment.</p>
   <a href="__SERVER__">TRY AGAIN</a>
   <small>__WHY__</small>
-</main></body></html>
+</main>
+<script>
+  // (again by itself: when the phone is back online, and every 20 s)
+  var go = function () { location.replace(document.querySelector('a').href); };
+  window.addEventListener('online', function () { setTimeout(go, 1000); });
+  setInterval(function () { if (navigator.onLine !== false) go(); }, 20000);
+</script>
+</body></html>

@@ -20,6 +20,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { saveBody } = require('./netguard');
 
 const ID = /^[a-z0-9][a-z0-9-]{0,15}$/;
 
@@ -108,22 +109,13 @@ function createPacks({ dir, net, bundled, catalogUrl, log = console, onChange = 
     const r = await net.fetch(g.url);
     if (!r.ok || !r.body) throw new Error(`Download failed (${r.status})`);
     const hash = crypto.createHash('sha256');
-    const out = fs.createWriteStream(to);
     let got = 0, last = 0;
-    const reader = r.body.getReader();
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        hash.update(value);
-        got += value.length;
-        if (!out.write(value)) await new Promise(res => out.once('drain', res));
-        const p = Math.min(0.95, (got / g.size) * 0.95);
-        if (p - last >= 0.01) { last = p; work[g.id].progress = p; onChange(); }
-      }
-    } finally {
-      await new Promise(res => out.end(res));
-    }
+    await saveBody(r.body, to, value => {
+      hash.update(value);
+      got += value.length;
+      const p = Math.min(0.95, (got / g.size) * 0.95);
+      if (p - last >= 0.01) { last = p; work[g.id].progress = p; onChange(); }
+    });
     if (got !== g.size) throw new Error('The download was not complete. Try again.');
     if (hash.digest('hex') !== g.sha256) throw new Error('The download was damaged. Try again.');
   }

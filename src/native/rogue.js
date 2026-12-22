@@ -18,6 +18,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { guardFetch } = require('../netguard');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const WEEK = 7 * 24 * 3600 * 1000;
@@ -154,7 +155,9 @@ function createRogue(opts) {
     if (ses) return ses;
     ses = opts.session.fromPartition('persist:armeniabot-rogue');
     const passOn = req => ses.fetch(req, { bypassCustomProtocolHandlers: true });
-    store = createFileStore({ dir: dataDir, origin, fetch: (u, o) => ses.fetch(u, { ...o, bypassCustomProtocolHandlers: true }), log });
+    store = createFileStore({ dir: dataDir, origin,
+      // (a bot that doesn't answer in 20 s: the copy kept on this PC plays)
+      fetch: guardFetch((u, o) => ses.fetch(u, { ...o, bypassCustomProtocolHandlers: true }), { answerMs: 20000 }), log });
     const scheme = new URL(server).protocol.slice(0, -1);
     ses.protocol.handle(scheme, async req => {
       let u;
@@ -215,8 +218,8 @@ function createRogue(opts) {
       if (input.type !== 'keyDown') return;
       if (input.key === 'F11' || (input.key === 'Enter' && input.alt)) { e.preventDefault(); w.setFullScreen(!w.isFullScreen()); }
     });
-    w.on('enter-full-screen', () => wc.send('rogue:fullscreen', true));
-    w.on('leave-full-screen', () => wc.send('rogue:fullscreen', false));
+    w.on('enter-full-screen', () => { if (!w.isDestroyed()) wc.send('rogue:fullscreen', true); });
+    w.on('leave-full-screen', () => { if (!w.isDestroyed()) wc.send('rogue:fullscreen', false); });
     wc.on('console-message', (...a) => {
       const d = a[0] && typeof a[0] === 'object' && 'message' in a[0] ? a[0] : { level: a[1], message: a[2] };
       if (/^(error|3)$/.test(String(d.level)) || /\[armenia\]/.test(d.message)) gameLog(`[page] ${String(d.message).slice(0, 400)}`);
@@ -242,7 +245,7 @@ function createRogue(opts) {
       setState('idle');
       emit({ type: 'ended', game: GAME });
     });
-    w.loadURL(`${origin}/rogue/`);
+    w.loadURL(`${origin}/rogue/`).catch(err => gameLog(`[page] ${err.message}`));
     return { ok: true };
   }
 

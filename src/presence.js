@@ -63,7 +63,7 @@ function activityFor(game, startedAt, server) {
   if (state.length >= 2) a.state = state;
   const assets = {};
   if (okUrl(game.image)) { assets.large_image = game.image; assets.large_text = cut(game.title || 'armeniabot Activities', 128); }
-  if (okUrl(game.icon)) { assets.small_image = game.icon; assets.small_text = 'armeniabot Activities for Windows'; }
+  if (okUrl(game.icon)) { assets.small_image = game.icon; assets.small_text = process.platform === 'win32' ? 'armeniabot Activities for Windows' : 'armeniabot Activities'; }
   if (Object.keys(assets).length) a.assets = assets;
   if (server && /^https:\/\//.test(server)) a.buttons = [{ label: 'Play on armeniabot', url: server.replace(/\/+$/, '') + '/' }];
   return a;

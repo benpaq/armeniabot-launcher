@@ -190,3 +190,36 @@ for (const how of ['window', 'crash']) {
     assert.strictEqual(nook.ipc('forgetDisc'), null);       // (no session: nothing answers)
   });
 }
+
+test('the app closes: the game ends first, the page sends its last save, then it all goes; once', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nook-'));
+  const roms = path.join(root, 'roms'); fs.mkdirSync(roms);
+  fs.writeFileSync(path.join(roms, 'AC.iso'), discImage());
+  let page = null;
+  const events = [];
+  const nook = createNook({
+    server: 'http://bot', fetch: async () => ({ ok: false, status: 404 }), dataDir: path.join(root, 'data'),
+    runtime: () => ({ exe: process.execPath, args: [FAKE] }), roms: { folder: roms }, pickDisc: async () => null, toRgba32: () => null,
+    openPage: () => {
+      page = { sent: [], closed: false, send: (ch, ev) => page.sent.push(ev), show() {}, hide() {},
+        close: () => { page.closed = true; }, isDestroyed: () => page.closed, owns: () => true };
+      return page;
+    },
+    emit: ev => events.push(ev), log: { info() {}, warn() {}, error() {} }
+  });
+  nook.launch({});
+  await nook.ipc('disc');
+  nook.ipc('prepare', 'town');
+  // (two starts at once: one game)
+  await Promise.all([nook.ipc('start', { name: 'Ben' }), nook.ipc('start', { name: 'Ben' })]);
+  await until(() => page.sent.some(e => e.type === 'dirty'));
+  assert.strictEqual(page.sent.filter(e => e.type === 'line' && /^started /.test(e.text)).length, 1);
+  nook.stop(); nook.stop();
+  assert.ok(nook.running(), 'not cut off');
+  const e = await until(() => page.sent.find(x => x.type === 'ended'));
+  assert.strictEqual(e.crashed, false);
+  assert.ok(!page.closed && nook.running(), 'the page still saves');
+  nook.ipc('close');                                   // (the page: the save is on the bot)
+  assert.ok(page.closed && !nook.running());
+  assert.strictEqual(events.filter(x => x.type === 'ended').length, 1);
+});

@@ -28,6 +28,8 @@ const { createRecent } = require('./recent');
 const { createTray } = require('./tray');
 const { createAppLog, createWatch } = require('./applog');
 const { startupPlan, loginItem } = require('./startup');
+const { fitBounds, readState } = require('./winstate');
+const { guardFetch } = require('./netguard');
 const deck = require('./deck');
 const steam = require('./steam');
 
@@ -49,7 +51,10 @@ if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 let win = null;
 let packs = null, roms = null, settings = null, presence = null, native = null, recent = null, tray = null, updater = null, adblock = null, projector = null;
 // (2026-12-11) the small window that shows a game's engine downloading on its first start (updatewin.js)
-let engineWin = null, engineFor = '';
+let engineWin = null;
+const engineFor = [];                // the games waiting for their engine, the newest last (its download is the one shown)
+// (netguard.js) every download and request of the app and its games: given up on when nothing comes any more
+const web = { fetch: guardFetch((url, o) => net.fetch(url, o)) };
 function engineShow(id) {
   if (!engineWin || !native) return;
   const st = native.engineState(id);
@@ -59,9 +64,13 @@ function engineShow(id) {
 // a game's engine, downloaded first if this PC doesn't have it yet (only the first start of each)
 async function withEngine(id) {
   if (!native || !native.needsEngine(id)) return;
-  engineFor = id;
+  engineFor.push(id);
   engineShow(id);
-  try { await native.prepare(id); } finally { engineFor = ''; if (engineWin) engineWin.close('engine'); }
+  try { await native.prepare(id); } finally {
+    engineFor.splice(engineFor.indexOf(id), 1);
+    if (engineFor.length) engineShow(engineFor[engineFor.length - 1]);
+    else if (engineWin) engineWin.close('engine');
+  }
 }
 // (build 21) a tray menu's ask for the library page, given to it once it's loaded (native:info / native:command)
 let pendingCmd = null;
@@ -87,7 +96,9 @@ function openOutside(url) {
 // ---- the window's size and place, kept between runs
 const STATE = () => path.join(app.getPath('userData'), 'window.json');
 function loadState() {
-  try { return JSON.parse(fs.readFileSync(STATE(), 'utf8')); } catch { return {}; }
+  let text = '';
+  try { text = fs.readFileSync(STATE(), 'utf8'); } catch { /* the first start */ }
+  return readState(text);
 }
 function saveState() {
   if (!win || win.isDestroyed()) return;
@@ -96,12 +107,13 @@ function saveState() {
 
 function offline(why) {
   if (!win || win.isDestroyed()) return;
-  win.loadFile(path.join(__dirname, 'offline.html'), { query: { to: SERVER + '/', why: why || '' } });
+  win.loadFile(path.join(__dirname, 'offline.html'), { query: { to: SERVER + '/', why: why || '' } }).catch(() => { /* another page came first */ });
 }
 
 function createWindow() {
   const st = loadState();
-  const b = st.bounds || {};
+  // (where it was, if that is still on a screen)
+  const b = fitBounds(st.bounds, screen.getAllDisplays().map(d => d.workArea));
   // (Linux / Steam Deck: a first window that fits the screen; the Deck's is 1280 x 800)
   let w0 = 1360, h0 = 860;
   if (DECK.linux) { try { const wa = screen.getPrimaryDisplay().workAreaSize; w0 = Math.min(w0, wa.width); h0 = Math.min(h0, wa.height); } catch { /* fine */ } }
@@ -213,7 +225,7 @@ function createWindow() {
 
   // (build 21) a tray menu's ask, for a page that loaded before it could take it from native:info
   wc.on('did-finish-load', () => { if (pendingCmd && isServer(wc.getURL())) { wc.send('native:command', pendingCmd); pendingCmd = null; } });
-  win.loadURL(SERVER + (DECK.deck || DECK.gamingMode ? '/?platform=desktop' : '/'));
+  win.loadURL(SERVER + (DECK.deck || DECK.gamingMode ? '/?platform=desktop' : '/')).catch(() => { /* did-fail-load has it */ });
   return win;
 }
 
@@ -324,7 +336,7 @@ ipcMain.on('native:projector', (e, what, arg) => {
 let clientIdAsk = null;
 function clientId() {
   if (!clientIdAsk) {
-    clientIdAsk = net.fetch(SERVER + '/config.json').then(r => (r.ok ? r.json() : {})).then(c => String((c && c.clientId) || ''))
+    clientIdAsk = web.fetch(SERVER + '/config.json').then(r => (r.ok ? r.json() : {})).then(c => String((c && c.clientId) || ''))
       .catch(() => '').then(id => { if (!id) clientIdAsk = null; return id; });
   }
   return clientIdAsk;
@@ -341,9 +353,12 @@ ipcMain.handle('native:game', async (e, op, id, a, b, c) => {
   if (!fromLibrary(e) || !native) return null;
   id = String(id || '');
   if (op === 'launch') {
-    if (recent) recent.played(id);
     try { await withEngine(id); } catch (err) { return { error: `Couldn't download what ${((packs && packs.catalog()[id]) || {}).title || 'the game'} runs on: ${err.message || err}` }; }
-    try { return await native.launch(id, { ticket: String((a && a.ticket) || ''), channel: String((a && a.channel) || '') }); } catch (err) { return { error: err.message || String(err) }; }
+    try {
+      const r = await native.launch(id, { ticket: String((a && a.ticket) || ''), channel: String((a && a.channel) || '') });
+      if (recent && r && r.ok) recent.played(id);          // (only a game that did start)
+      return r;
+    } catch (err) { return { error: err.message || String(err) }; }
   }
   if (op === 'running') return native.running(id);
   if (op === 'front') { native.front(id); return true; }
@@ -517,6 +532,9 @@ async function offerSteam(ui, now = false) {
 
 app.whenReady().then(() => {
   alog = createAppLog(app.getPath('userData'));
+  // (a fault nobody caught goes in app.log; it used to be a box of code over the game, and nothing on file)
+  process.on('uncaughtException', err => alog.write('[app] error:', (err && err.stack) || String(err)));
+  process.on('unhandledRejection', err => alog.write('[app] error (promise):', (err && err.stack) || String(err)));
   const gpu = app.getGPUFeatureStatus() || {};
   alog.write('[app] start, build', String(BUILD), 'Electron', process.versions.electron, 'graphics', gpu.gpu_compositing || '?', 'webgl', gpu.webgl || '?');
   watchApp();
@@ -530,7 +548,7 @@ app.whenReady().then(() => {
   });
   loginSet(settings.all());
   recent = createRecent(app.getPath('userData'), () => { if (tray) tray.draw(); });
-  tray = createTray({ Tray, Menu, nativeImage, net, BrowserWindow, dir: app.getPath('userData'), recent,
+  tray = createTray({ Tray, Menu, nativeImage, net: web, BrowserWindow, dir: app.getPath('userData'), recent,
     iconPath: path.join(__dirname, process.platform === 'win32' ? 'tray.ico' : 'icon.png'),
     running: id => !!(native && native.running(id)), act: trayAct });
   tray.set(!!settings.get('trayOnClose'));
@@ -546,7 +564,7 @@ app.whenReady().then(() => {
   const plogger = { info: (...a) => pwrite(...a), warn: (...a) => { const t = a.join(' '); if (t !== plast) { plast = t; pwrite(...a); } } };
   presence = createPresence({ getClientId: clientId, enabled: () => !!settings.get('richPresence'), server: SERVER_ORIGIN, log: plogger });
   presence.start();
-  packs = createPacks({ dir: app.getPath('userData'), net, bundled: PORTED, catalogUrl: CATALOG_URL, onChange: () => { serve(); sendGames(); },
+  packs = createPacks({ dir: app.getPath('userData'), net: web, bundled: PORTED, catalogUrl: CATALOG_URL, onChange: () => { serve(); sendGames(); },
     // a native port runs instead of the browser version, unless packs.json switches it off ("native": false) or the
     // player picked the browser version in SETTINGS (crystalBrowser)
     native: (id, g) => native.has(id) && !(g && g.nativeOff) && !settings.get(`${id}Browser`),
@@ -554,8 +572,12 @@ app.whenReady().then(() => {
     // (2026-12-11) the PC ports' engines download when the game is installed (native/engines.js)
     prepare: id => native.prepare(id),
     engine: id => (native.needsEngine(id) ? native.engineState(id) : null) });
-  roms = createRoms(path.join(app.getPath('documents'), 'armeniabot Activities', ROM_FOLDER_NAME));
-  native = createNative({ app, net, nativeImage, dialog, shell, roms, server: SERVER, userAgent: app.userAgentFallback, BrowserWindow, ipcMain, session,
+  const romsHere = path.join(app.getPath('userData'), ROM_FOLDER_NAME);
+  let documents = '';
+  try { documents = app.getPath('documents'); } catch { /* this PC has none */ }
+  roms = createRoms(documents ? path.join(documents, 'armeniabot Activities', ROM_FOLDER_NAME) : romsHere, romsHere);
+  if (roms.folder === romsHere) alog.write('[app] Documents can\'t be written: the ROMs folder is', romsHere);
+  native = createNative({ app, net: web, nativeImage, dialog, shell, roms, server: SERVER, userAgent: app.userAgentFallback, BrowserWindow, ipcMain, session,
     getWindow: () => win,
     sendKh: ev => { if (win && !win.isDestroyed()) win.webContents.send('native:kh', ev); },
     send: ev => {
@@ -563,10 +585,12 @@ app.whenReady().then(() => {
       if (win && !win.isDestroyed()) win.webContents.send('native:game-event', ev);
       if (ev.type === 'ended' && tray) tray.draw();
       // the window was closed while the game ran: the app goes with the game, or to the tray (build 21)
+      // (unless another game is still being played: the library, which came forward, stays)
+      if (ev.type === 'ended' && hiddenForGame && native.anyRunning()) hiddenForGame = false;
       if (ev.type === 'ended' && hiddenForGame) { if (trayOn()) { hiddenForGame = false; if (win && !win.isDestroyed()) win.close(); } else app.quit(); }
     },
     // an engine download moved on: the library shows it on the game (packs.state)
-    onEngines: () => { sendGames(); if (engineFor) engineShow(engineFor); } });
+    onEngines: () => { sendGames(); if (engineFor.length) engineShow(engineFor[engineFor.length - 1]); } });
   // (2026-12-11) --engines-selftest=<game>: download that game's engines, write engines\selftest.json, quit
   // (installer-test.yml checks the real installed app this way)
   const selftest = (process.argv.find(a => a.startsWith('--engines-selftest=')) || '').split('=')[1];
@@ -595,7 +619,7 @@ app.whenReady().then(() => {
   // ONE onBeforeRequest listener (Electron keeps only the last one a session is given):
   // (2026-12-16) on a Steam Deck the library is told it's a computer, not a phone (its touch screen can look like
   // one), also after the sign-in comes back to the plain address; and ads in videos are blocked (adblock.js)
-  adblock = createAdblock({ dir: app.getPath('userData'), fetchImpl: (u, o) => net.fetch(u, o), enabled: settings.get('blockAds'), log: (...a) => alog.write(...a) });
+  adblock = createAdblock({ dir: app.getPath('userData'), fetchImpl: (u, o) => web.fetch(u, o), enabled: settings.get('blockAds'), log: (...a) => alog.write(...a) });
   setTimeout(() => adblock.start(), 8000);
   const deckFix = DECK.deck || DECK.gamingMode;
   session.defaultSession.webRequest.onBeforeRequest({ urls: [...(deckFix ? [SERVER_ORIGIN + '/*'] : []), ...adblock.URLS] }, (d, done) => {
@@ -618,6 +642,8 @@ app.whenReady().then(() => {
   createWindow();
   // the newest list of games ready in the app (packs.json); the page is told when it changes
   packs.refresh();
+  // (and again now and then: an app kept in the tray for days didn't hear about new games until it was opened anew)
+  setInterval(() => packs.refresh(), 2 * 3600 * 1000);
   const updWin = createUpdateWindow({ getParent: () => win, icon: path.join(__dirname, 'icon.png') });
   engineWin = updWin;
   // after an update: what's new since the build this PC had (changelog.js), once the library is on screen
@@ -637,7 +663,7 @@ app.whenReady().then(() => {
   }
   const fresh = whatsNew({ dir: app.getPath('userData'), build: BUILD, log: require('./changelog.json') });
   if (fresh && win) win.webContents.once('did-finish-load', () => setTimeout(() => updWin.changes(fresh).catch(() => {}), 1200));
-  updater = createUpdater({ app, dialog, net, getWindow: () => win, ownBuild: BUILD, repo: RELEASES_REPO, file: SETUP_FILE,
+  updater = createUpdater({ app, dialog, net: web, getWindow: () => win, ownBuild: BUILD, repo: RELEASES_REPO, file: SETUP_FILE,
     // (2026-12-16) the Linux build replaces its own AppImage (updater.js)
     appImage: APPIMAGE, linuxFile: LINUX_FILE,
     // (2026-12-11) this app's runtime key (scripts/runtime-key.js): a release with a small update for it sends only that
@@ -659,6 +685,11 @@ app.whenReady().then(() => {
     win.webContents.once('dom-ready', () => setTimeout(() => offerSteam(updWin, process.argv.includes('--add-to-steam'))
       .then(r => alog.write('[steam] offer:', r.state), err => alog.write('[steam]', err.message)), fresh ? 9000 : 2500));
   }
+}).catch(err => {
+  // (a start that fails says why; it used to leave the app running with no window, which also kept it from opening again)
+  alog.write('[app] could not start:', (err && err.stack) || String(err));
+  dialog.showErrorBox('armeniabot Activities couldn\'t start', `${(err && err.message) || err}\n\nThe details are in ${path.join(app.getPath('userData'), 'app.log')}`);
+  app.exit(1);
 });
 
 // (in the tray, the app stays without a window: build 21)
@@ -674,6 +705,7 @@ app.on('before-quit', e => {
     return;
   }
   quitting = true;
+  if (native) native.stopAll();              // (a game's copy being compiled with its window closed stops too)
   if (presence) presence.stop();
   if (tray) tray.destroy();
 });

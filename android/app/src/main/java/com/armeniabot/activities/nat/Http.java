@@ -74,6 +74,9 @@ public final class Http {
       }
       progress.accept(n);
       return 200;
+    } catch (IOException e) {
+      file.delete();                 // (half a download only takes up room, most of all when the phone is full)
+      throw e;
     }
   }
 

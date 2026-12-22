@@ -56,6 +56,16 @@ function safeRel(name) {
   return parts.join('/');
 }
 
+// a folder just written to its own name: Windows says no while a virus scanner still has one of its files open
+async function moveDir(from, to) {
+  for (let n = 0; ; n++) {
+    try { fs.renameSync(from, to); return; } catch (err) {
+      if (n >= 9 || !/^(EPERM|EACCES|EBUSY)$/.test(err.code || '')) throw err;
+      await new Promise(r => setTimeout(r, 200 * (n + 1)));
+    }
+  }
+}
+
 const sha20 = buf => crypto.createHash('sha256').update(buf).digest('hex').slice(0, 20);
 
 // copy a folder's files (the native layer) over another
@@ -148,7 +158,7 @@ async function prepareGame({ base, fetch, cacheDir, shimDir, log = console, prog
     for (const d of shims) copyTree(d, tmp);
     fs.writeFileSync(path.join(tmp, '.ready'), JSON.stringify({ at: new Date().toISOString(), packages: list.map(p => `${p.name}?v=${p.uuid}`) }));
     fs.rmSync(runDir, { recursive: true, force: true });
-    fs.renameSync(tmp, runDir);
+    await moveDir(tmp, runDir);
   }
   // older builds go (the folder in use, and the packages it came from, stay)
   const keep = new Set(list.map(p => `${p.name}-${p.uuid}`));

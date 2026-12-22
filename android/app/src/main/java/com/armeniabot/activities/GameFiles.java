@@ -142,6 +142,9 @@ final class GameFiles {
         try (InputStream in = h.getInputStream(); OutputStream out = new FileOutputStream(part)) {
           byte[] buf = new byte[65536];
           for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+        } catch (Exception e) {
+          part.delete();                // (cut off in the middle: these stayed on the phone for good)
+          throw e;
         }
         if (!part.renameTo(f)) { part.delete(); return -1; }
         String e = h.getHeaderField("ETag");
@@ -181,6 +184,9 @@ final class GameFiles {
   private void trim() {
     List<File> all = new ArrayList<>();
     walk(root, all);
+    // (halves of downloads an older app, or one that was closed, left behind)
+    long old = System.currentTimeMillis() - 24L * 3600 * 1000;
+    all.removeIf(f -> f.getName().endsWith(".part") && f.lastModified() < old && f.delete());
     long total = 0;
     for (File f : all) total += f.length();
     if (total <= CAP) return;

@@ -143,7 +143,12 @@ test('a whole session: the page\'s files, its buttons, the windows, Poképile, t
   assert.strictEqual(count(/\[line\] the game is in/g), 2);
   assert.strictEqual(b.running(), true);
 
-  // START > QUIT (the page saved): everything closes
+  // the app closes: the page is asked to save first; then as START > QUIT (the page saved): everything closes
+  const asks = () => sent.filter(s => s[0] === 'boundless:link' && s[1] === 'pcgweb:close').length;
+  const before = asks();
+  b.stop(); b.stop();
+  assert.strictEqual(asks(), before + 1);
+  assert.strictEqual(b.running(), true, 'not cut off');
   b.ipc('close');
   let timer;
   await Promise.race([done, new Promise((r, j) => { timer = setTimeout(() => j(new Error('the session never ended')), 15000); })]);

@@ -32,13 +32,19 @@ function fileResponse(full, range) {
 // Games read them through the app (window.armeniaNative.roms); nothing in it is ever uploaded or downloaded.
 const ROM_EXT = /\.(gba|gb|gbc|nds|n64|z64|v64|sfc|smc|nes|iso|gcm|rvz|ciso|wbfs|xiso|zip|7z|ups|ips|bps|bin|cue|chd|sav)$/i;
 const ROM_MAX = 2 * 1024 * 1024 * 1024;
-function createRoms(folder) {
-  fs.mkdirSync(folder, { recursive: true });
+// fallback: the folder used when Windows won't let the app write in Documents (Defender's "controlled folder access", or
+// Documents on a drive that isn't there): the app used to stop right there, with no window at all
+function createRoms(folder, fallback = '') {
+  try { fs.mkdirSync(folder, { recursive: true }); } catch (err) {
+    if (!fallback) throw err;
+    folder = fallback;
+    fs.mkdirSync(folder, { recursive: true });
+  }
   const readme = path.join(folder, 'Put your ROMs here.txt');
   if (!fs.existsSync(readme)) {
-    fs.writeFileSync(readme, 'Put the ROMs (and patches) for the games that need one in this folder.\r\n'
+    try { fs.writeFileSync(readme, 'Put the ROMs (and patches) for the games that need one in this folder.\r\n'
       + 'The armeniabot Activities app finds them here, so you don\'t have to pick them every time.\r\n'
-      + 'They stay on this PC: the app never uploads or downloads ROMs.\r\n');
+      + 'They stay on this PC: the app never uploads or downloads ROMs.\r\n'); } catch { /* the folder works without it */ }
   }
   // a name inside the folder (one level of subfolders), or null
   function at(name) {
@@ -55,7 +61,8 @@ function createRoms(folder) {
         const r = rel ? `${rel}/${e.name}` : e.name;
         if (e.isDirectory() && depth < 1) walk(path.join(dir, e.name), r, depth + 1);
         else if (e.isFile() && ROM_EXT.test(e.name)) {
-          const st = fs.statSync(path.join(dir, e.name));
+          let st;
+          try { st = fs.statSync(path.join(dir, e.name)); } catch { continue; }      // (gone since the folder was read)
           out.push({ name: r, size: st.size, modified: st.mtimeMs });
         }
       }

@@ -34,7 +34,10 @@ import java.util.regex.Pattern;
  * (Android releases are never marked "latest": that's the PC updater's.)
  */
 final class Updater {
-  static final String API = "https://api.github.com/repos/" + BuildConfig.RELEASES_REPO + "/releases?per_page=40";
+  static final String API = "https://api.github.com/repos/" + BuildConfig.RELEASES_REPO + "/releases?per_page=100&page=";
+  // (the PC app's builds and the engines are in the same list: with 40 of them after the last Android one, that one wasn't
+  // seen and the app said it was the newest)
+  static final int PAGES = 4;
   static final String FILE = "armeniabot-Activities.apk";
   static final long EVERY = 6 * 60 * 60 * 1000L;
   private static final Pattern TAG = Pattern.compile("^android-(\\d+)$");
@@ -46,6 +49,7 @@ final class Updater {
   private final Activity a;
   private boolean busy;
   private int skipped;
+  private AlertDialog shown;      // the offer on the screen (the next check doesn't put a second one on top)
   private Offer waiting;          // asked Android for "install unknown apps": carry on when the person comes back
 
   Updater(Activity a) { this.a = a; }
@@ -76,6 +80,17 @@ final class Updater {
     return best;
   }
 
+  static boolean hasAndroid(JSONArray releases) {
+    for (int i = 0; i < releases.length(); i++) {
+      JSONObject r = releases.optJSONObject(i);
+      if (r != null && TAG.matcher(r.optString("tag_name")).matches()) return true;
+    }
+    return false;
+  }
+
+  /** The library's window is gone (a dialog on it would stop the app). */
+  private boolean gone() { return a.isFinishing() || a.isDestroyed(); }
+
   /** The release's text, minus the commit's attribution lines and bare links. */
   static String notes(String body) {
     StringBuilder sb = new StringBuilder();
@@ -95,21 +110,30 @@ final class Updater {
     busy = true;
     new Thread(() -> {
       Offer o = null; String err = null;
+      long from = System.currentTimeMillis();
       try {
-        HttpURLConnection h = (HttpURLConnection) new URL(API).openConnection();
-        h.setConnectTimeout(10000);
-        h.setReadTimeout(15000);
-        h.setRequestProperty("Accept", "application/vnd.github+json");
-        h.setRequestProperty("User-Agent", "armeniabot-activities-android-updater");
-        if (h.getResponseCode() != 200) throw new Exception("GitHub said " + h.getResponseCode());
-        String body;
-        try (InputStream in = h.getInputStream()) { body = Games.read(in); }
-        o = pick(new JSONArray(body), BuildConfig.APP_BUILD);
-      } catch (Exception e) { err = e.getMessage(); }
+        for (int page = 1; page <= PAGES; page++) {
+          HttpURLConnection h = (HttpURLConnection) new URL(API + page).openConnection();
+          h.setConnectTimeout(10000);
+          h.setReadTimeout(15000);
+          h.setRequestProperty("Accept", "application/vnd.github+json");
+          h.setRequestProperty("User-Agent", "armeniabot-activities-android-updater");
+          if (h.getResponseCode() != 200) throw new Exception("GitHub said " + h.getResponseCode());
+          String body;
+          try (InputStream in = h.getInputStream()) { body = Games.read(in); }
+          JSONArray list = new JSONArray(body);
+          android.util.Log.i("armeniabot", "updates: page " + page + ", " + list.length() + " releases, " + body.length() + " characters");
+          o = pick(list, BuildConfig.APP_BUILD);
+          // (newest first: the first page with an Android build on it has the newest one)
+          if (o != null || hasAndroid(list) || list.length() < 100) break;
+        }
+      } catch (Exception e) { err = e.getMessage() == null ? String.valueOf(e) : e.getMessage(); }
       final Offer offer = o; final String error = err;
+      android.util.Log.i("armeniabot", "updates: " + (error != null ? "couldn't check: " + error : offer == null ? "none" : "build " + offer.build)
+          + " (" + (System.currentTimeMillis() - from) + " ms)");
       a.runOnUiThread(() -> {
         busy = false;
-        if (a.isFinishing()) return;
+        if (gone()) return;
         if (error != null) { if (asked) toast("Couldn't check for updates: " + error); return; }
         if (offer == null) { if (asked) toast("You have the newest version (build " + BuildConfig.APP_BUILD + ")."); return; }
         if (!asked && offer.build == skipped) return;
@@ -119,8 +143,9 @@ final class Updater {
   }
 
   private void ask(Offer o) {
+    if (shown != null && shown.isShowing()) return;
     String n = notes(o.notes);
-    dialog()
+    shown = dialog()
         .setTitle("Update ready")
         .setMessage("armeniabot Activities build " + o.build + " is out. You have build " + BuildConfig.APP_BUILD + "."
             + (TextUtils.isEmpty(n) ? "" : "\n\nWhat's new:\n" + n))
@@ -147,7 +172,8 @@ final class Updater {
         .setMessage("Android needs your OK for this app to install its own updates. On the next screen, turn on \"Allow from this source\", then come back.")
         .setPositiveButton("Open settings", (d, w) -> {
           waiting = o;
-          a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.getPackageName())));
+          try { a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.getPackageName()))); }
+          catch (Exception e) { toast("Open Android's Settings and let this app install unknown apps, then come back."); }
         })
         .setNegativeButton("Later", null)
         .show();
@@ -192,6 +218,7 @@ final class Updater {
       final String error = err;
       a.runOnUiThread(() -> {
         try { dlg.dismiss(); } catch (Exception ignored) { /* gone */ }
+        if (gone()) return;
         if (error != null) { dialog().setTitle("The update didn't install").setMessage(error).setPositiveButton("OK", null).show(); return; }
         Uri u = FileProvider.getUriForFile(a, a.getPackageName() + ".files", out);
         Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/vnd.android.package-archive")
