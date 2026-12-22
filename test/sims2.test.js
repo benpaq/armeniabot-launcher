@@ -192,3 +192,23 @@ test('no disc: the window asks for one; a part that doesn\'t compile says so; an
   assert.strictEqual(bot.posts, 0);
   assert.ok(fs.existsSync(path.join(root, 'data', 'run', 'hdd', 'E', 'UDATA', '4541038b', 'slot', 'save.bin')));
 });
+
+test('the window closed while the copy is being made: the compiler stops, and the next PLAY goes on from there', async () => {
+  const root = tmp();
+  fs.mkdirSync(path.join(root, 'roms'));
+  fakeDisc(path.join(root, 'roms', 'sims.iso'), XBE);
+  const S = session(root, fakeBot(), { FAKE_PARTS: '8', FAKE_CHANGE: '', FAKE_SLOW: '250' });
+  const parts = () => S.calls().filter(c => c[0] === 'cxx').length;
+  S.s2.launch();
+  for (let i = 0; i < 400 && parts() < 3; i++) await new Promise(r => setTimeout(r, 25));
+  S.hooks().closed();
+  const then = parts();
+  await new Promise(r => setTimeout(r, 900));
+  assert.ok(parts() <= then + 2, `it kept compiling: ${then}, then ${parts()}`);
+  assert.ok(then < 10);
+  assert.strictEqual(S.events.filter(e => e.type === 'ended').length, 1);
+  assert.ok(!S.s2.running());
+  delete process.env.FAKE_SLOW;
+  await S.play();
+  assert.ok(S.s2.upToDate());
+});

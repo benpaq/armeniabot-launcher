@@ -170,7 +170,15 @@ function createBoundless(opts) {
         if (op === 'write') {
           const data = Buffer.from(b || []);
           if (w.box) { put(w.box, data); return { value: true }; }
-          if (w.disk) { fs.mkdirSync(path.dirname(w.disk), { recursive: true }); fs.writeFileSync(w.disk, data); return { value: true }; }
+          if (w.disk) {
+            fs.mkdirSync(path.dirname(w.disk), { recursive: true });
+            // (whole or not at all: the app or the PC stopping in the middle left half a save)
+            try { fs.writeFileSync(w.disk + '.part', data); fs.renameSync(w.disk + '.part', w.disk); } catch {
+              fs.writeFileSync(w.disk, data);              // (the game has the old one open)
+              try { fs.unlinkSync(w.disk + '.part'); } catch { /* none */ }
+            }
+            return { value: true };
+          }
           return { error: 'EISDIR' };
         }
         if (op === 'unlink') {
@@ -181,7 +189,7 @@ function createBoundless(opts) {
         if (op === 'readdir') {
           if (w.dir) return { value: ['.', '..', ...new Set([...box.keys()].map(k => k.split('/')[0]))] };
           if (w.box) { const pre = w.box + '/'; const kids = [...box.keys()].filter(k => k.startsWith(pre)).map(k => k.slice(pre.length).split('/')[0]); if (!kids.length) return { error: 'ENOENT' }; return { value: ['.', '..', ...new Set(kids)] }; }
-          return { value: ['.', '..', ...fs.readdirSync(w.disk)] };
+          return { value: ['.', '..', ...fs.readdirSync(w.disk).filter(n => !n.endsWith('.part'))] };
         }
         if (op === 'mkdir') { if (w.disk) fs.mkdirSync(w.disk, { recursive: true }); return { value: true }; }
         if (op === 'rename') {
@@ -403,7 +411,8 @@ function createBoundless(opts) {
     function fetchCry(q) {
       const kind = q.get('kind'), k = q.get('key'), to = path.resolve(String(q.get('to') || ''));
       if (!/^(gba|legacy|latest)$/.test(kind || '') || !/^[a-z0-9_]+$/.test(k || '')) return;
-      if (!to.startsWith(path.resolve(saveDir) + path.sep) || cryWanted.has(to)) return;
+      const low = s => (process.platform === 'win32' ? s.toLowerCase() : s);   // (C:\Users\... in either case)
+      if (!low(to).startsWith(low(path.resolve(saveDir) + path.sep)) || cryWanted.has(to)) return;
       cryWanted.add(to);
       fetch(`${base}cries/${kind}/${k}`).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
         .then(buf => { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to + '.part', Buffer.from(buf)); fs.renameSync(to + '.part', to); })
@@ -430,7 +439,15 @@ function createBoundless(opts) {
       emit({ type: 'ended', game: GAME, code: code === undefined ? 0 : code, crashed });
     }
     S.front = () => { if (S.view === 'game') say('F', 'front'); else if (page && !page.isDestroyed()) page.show(false); };
-    S.stop = () => end('stop');
+    // (the app is closing: the page writes the save back to the bot first, as START > QUIT does; 7 s at most)
+    S.stop = () => {
+      if (S.over || S.stopAsked) return;
+      if (!S.proc || S.waitingGo || !page || page.isDestroyed()) { end('stop'); return; }
+      S.stopAsked = true;
+      gameLog('[end] the app is closing: saving');
+      toPage('boundless:link', 'pcgweb:close');
+      setTimeout(() => end('stop'), 7000).unref();
+    };
     S.toast = () => {};
     S.write = (name, text) => put(name, String(text));
     return S;

@@ -27,13 +27,14 @@
     <div class="word">armeniabot</div>
     <div class="rule"></div>
     <div class="tag">ACTIVITIES</div>
-    <p>Can't reach the library right now. Check your internet connection, or the bot may be restarting.</p>
+    <p id="what">Can't reach the library right now. Check your internet connection, or the bot may be restarting.</p>
     <button id="retry" type="button">TRY AGAIN</button>
     <small id="why"></small>
   </div>
   <script>
     const q = new URLSearchParams(location.search);
     document.getElementById('why').textContent = q.get('why') || '';
+    if (q.get('game')) document.getElementById('what').textContent = `Can't reach ${q.get('game')} right now. Check your internet connection, or the bot may be restarting.`;
     const go = () => { location.href = q.get('to') || 'https://play.armeniabot.com/'; };
     document.getElementById('retry').onclick = go;
     // try again by itself every 20 seconds

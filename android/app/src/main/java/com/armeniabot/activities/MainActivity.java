@@ -11,8 +11,11 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.webkit.CookieManager;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
+import android.webkit.WebBackForwardList;
 import android.webkit.WebChromeClient;
+import android.webkit.WebHistoryItem;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -76,7 +79,12 @@ public class MainActivity extends Activity {
   private ValueCallback<Uri[]> fileCallback;
   private final Handler ui = new Handler(Looper.getMainLooper());
   private final Runnable every = new Runnable() {
-    @Override public void run() { updater.check(false); ui.postDelayed(this, Updater.EVERY); }
+    @Override public void run() {
+      updater.check(false);
+      if (asked++ > 0) refreshGames();        // (the first time is onCreate's; an app left open for days heard of no new games)
+      ui.postDelayed(this, Updater.EVERY);
+    }
+    private int asked;
   };
 
   @SuppressLint("SetJavaScriptEnabled")
@@ -112,9 +120,12 @@ public class MainActivity extends Activity {
 
     updater = new Updater(this);
     handle(getIntent());
-    if (saved != null) web.restoreState(saved);
-    else web.loadUrl(SERVER + "/");
-    Games.refresh(this, changed -> { if (changed) runOnUiThread(this::gamesChanged); });
+    // (Android ended the app in the background: back where it was, when that was a page. The "can't reach" page, or
+    // nothing kept at all, came back as an empty screen)
+    WebBackForwardList back = saved == null ? null : web.restoreState(saved);
+    WebHistoryItem at = back == null ? null : back.getCurrentItem();
+    if (at == null || at.getUrl() == null || !allowedHere(Uri.parse(at.getUrl()))) web.loadUrl(SERVER + "/");
+    refreshGames();
     ui.postDelayed(every, 6000);
     Reminder.schedule(this);
     Shortcuts.sync(this);
@@ -124,13 +135,32 @@ public class MainActivity extends Activity {
     });
   }
 
-  @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
+  private void refreshGames() { Games.refresh(this, changed -> { if (changed) runOnUiThread(this::gamesChanged); }); }
 
-  @Override protected void onResume() { super.onResume(); web.onResume(); updater.resume(); }
+  // (web is null once its page's process is gone: Client.onRenderProcessGone)
+  @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); if (web != null) web.saveState(out); }
 
-  @Override protected void onPause() { web.onPause(); super.onPause(); }
+  @Override
+  protected void onResume() {
+    super.onResume();
+    if (web != null) web.onResume();
+    updater.resume();
+    NativeGames.get(this).startAgain();
+  }
 
-  @Override protected void onDestroy() { ui.removeCallbacksAndMessages(null); web.destroy(); super.onDestroy(); }
+  @Override
+  protected void onPause() {
+    if (web != null) web.onPause();
+    CookieManager.getInstance().flush();        // (signed in just now, then the app is swiped away: still signed in)
+    super.onPause();
+  }
+
+  @Override
+  protected void onDestroy() {
+    ui.removeCallbacksAndMessages(null);
+    if (web != null) { web.destroy(); web = null; }
+    super.onDestroy();
+  }
 
   @Override
   protected void onNewIntent(Intent intent) {
@@ -141,6 +171,7 @@ public class MainActivity extends Activity {
 
   @Override
   public void onBackPressed() {
+    if (web == null) return;
     // in a game: the game's own B / cancel (frame.js); its touch screen and the page's "‹ Library" go back to the library
     if (openGame != null && gameFrame != null) {
       try { gameFrame.postMessage(new JSONObject().put("event", "back").toString()); return; } catch (Exception ignored) { /* the frame went */ }
@@ -200,7 +231,7 @@ public class MainActivity extends Activity {
    * minutes (time to sign in with Discord first, or to leave the game that's open).
    */
   private void tryOpen(int n, int which) {
-    if (pendingOpen == null || which != openTry) return;
+    if (pendingOpen == null || which != openTry || web == null) return;
     String id = JSONObject.quote(pendingOpen);
     String js = "(function(){try{var L=window.__armeniaLibrary;if(!L||!L.play)return 'wait';"
         + "var o=L.open&&L.open();if(o&&o.id===" + id + ")return 'ok';"
@@ -232,6 +263,7 @@ public class MainActivity extends Activity {
 
   private void showCover(String game) {
     hideCover();
+    if (web == null) return;
     String title = Shortcuts.title(this, game);
     LinearLayout box = new LinearLayout(this);
     box.setOrientation(LinearLayout.VERTICAL);
@@ -298,7 +330,7 @@ public class MainActivity extends Activity {
 
   /** The page gets shim.js before its own scripts; it's set again when the games or settings change (for the next load). */
   private void registerShim() {
-    if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return;
+    if (web == null || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return;
     if (shim != null) shim.remove();
     shim = WebViewCompat.addDocumentStartJavaScript(web, asset("shim.js").replace("__INFO__", info().toString()), Collections.singleton(SERVER));
   }
@@ -482,6 +514,25 @@ public class MainActivity extends Activity {
       String html = asset("offline.html").replace("__SERVER__", SERVER + "/")
           .replace("__WHY__", android.text.Html.escapeHtml(String.valueOf(err.getDescription())));
       view.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
+    }
+
+    /**
+     * The page's own process ended: out of memory in a big game, or Android took it in the background. Unless the app
+     * says it dealt with it, Android ends the whole app. The page can't be used any more: the window is made again, on
+     * the library.
+     */
+    @Override
+    public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+      if (view != web) return true;
+      android.util.Log.w("armeniabot", "the page's process ended" + (detail.didCrash() ? " (crashed)" : " (memory)"));
+      web = null; page = null; shim = null; gameFrame = null;
+      boolean inGame = openGame != null;
+      if (inGame) { openGame = null; playing(false); }
+      if (view.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) view.getParent()).removeView(view);
+      view.destroy();
+      if (inGame || detail.didCrash()) Toast.makeText(MainActivity.this, "The page stopped (your phone may be low on memory). Opening the library again.", Toast.LENGTH_LONG).show();
+      recreate();
+      return true;
     }
   }
 

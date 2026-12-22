@@ -1,3 +1,6 @@
-New: home screen shortcuts for each game. Press "Add to home screen" under a game's Play button, and a tap on that icon opens the app straight into the game, no library on the way.
-You can also long-press the app's own icon: every game in the app is in that list, and you can drag one out onto your home screen.
-The icons use each game's cover art, or its name in the game's own colours.
+A bug hunt through the whole app:
+When a big game uses up the phone's memory, the app no longer closes. It opens the library again and says what happened.
+The phone's Back button works again after you leave Pokémon Platinum.
+Procedural Crystal: a game that couldn't get your save from the bot can never send its own over it, also not after it restarts itself. Friends no longer stand still for minutes after switching between Wi-Fi and mobile data. If you left the app during the first download, the game opens when you come back.
+Coming back to the app after a long time no longer shows an empty screen, and "Can't reach armeniabot" tries again by itself.
+The app finds its own updates again when many PC updates came out in between.

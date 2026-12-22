@@ -25,7 +25,7 @@
   A.postMessage(JSON.stringify({ cmd: 'hello' }));
   // (2026-12-09) a game's frame gone from the library (frame.js says so too, from inside it, but a frame that's being
   // taken away may not get to): the app leaves full screen and Back is the app's own again
-  var GAME_FRAME = 'iframe[src*="/rogue/"]', framed = false;
+  var GAME_FRAME = 'iframe[src*="rogue/"], iframe[src*="plat/"]', framed = false;     // (the games in frame.js)
   function watchFrames() {
     new MutationObserver(function () {
       var now = !!document.querySelector(GAME_FRAME);

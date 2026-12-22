@@ -93,6 +93,8 @@ function createIcons({ nativeImage, net, BrowserWindow, dir, onReady }) {
       cache.set(url, 'busy');
       load(url).then(img => {
         cache.set(url, img || null);
+        // (no internet yet when the app started: asked again in a while, not never)
+        if (!img) { const t = setTimeout(() => { if (cache.get(url) === null) cache.delete(url); }, 10 * 60 * 1000); if (t.unref) t.unref(); }
         if (page && ![...cache.values()].includes('busy')) { try { page.destroy(); } catch { /* gone */ } page = null; }
         if (img) onReady();
       });

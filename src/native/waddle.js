@@ -213,7 +213,7 @@ function createWaddle(opts) {
           });
         });
         S.web.on('error', reject);
-        S.web.listen(0, '127.0.0.1', () => resolve(S.web.address().port));
+        S.web.listen(0, '127.0.0.1', () => { if (S.over) S.web.close(); resolve(S.web.address() ? S.web.address().port : 0); });
       });
     }
 
@@ -259,7 +259,11 @@ function createWaddle(opts) {
         srv.on('error', err => reject(err.code === 'EADDRINUSE'
           ? new Error(`Another program on this PC is using port ${s.port} (the Waddle Forever app, maybe?). Close it and press PLAY again.`)
           : err));
-        srv.listen(s.port, s.host === 'localhost' ? '127.0.0.1' : s.host, () => { S.sockets.push(srv); resolve(); });
+        srv.listen(s.port, s.host === 'localhost' ? '127.0.0.1' : s.host, () => {
+          // (it ended meanwhile, e.g. the other port was taken: let go of this one, or the next PLAY finds it in use)
+          if (S.over) srv.close(); else S.sockets.push(srv);
+          resolve();
+        });
       })));
     }
 
@@ -313,6 +317,7 @@ function createWaddle(opts) {
       S.proc.on('error', err => S.fail(`The Flash player wouldn't start: ${err.message}`));
       S.proc.on('exit', (code, sig) => {
         gameLog(`---- the game ended (${code === null ? sig : code}); ${stats.files} files asked for, ${stats.kept} from this PC, ${Math.round(stats.down / 1048576)} MB from the bot`);
+        if (S.over) return;                              // (it was closed because the start failed: told already)
         if ((code || sig) && errText) emit({ type: 'crash', game: GAME, message: errText.trim().split('\n')[0].slice(0, 300) });
         finish();
         emit({ type: 'ended', game: GAME, code });

@@ -107,7 +107,7 @@ function createDrop(opts) {
     const state = (st, extra) => { S.state = st; emit({ type: 'state', game: GAME, state: st, ...extra }); };
     const timers = [];
     const every = (ms, fn) => { const t = setInterval(() => { try { fn(); } catch (err) { log.error('[drop]', err); } }, ms); timers.push(t); return t; };
-    const withTimeout = (p, ms) => Promise.race([p, sleep(ms).then(() => { throw new Error('the bot didn\'t answer'); })]);
+    const withTimeout = (p, ms) => Promise.race([p, new Promise((_, no) => { setTimeout(() => no(new Error('the bot didn\'t answer')), ms).unref(); })]);
 
     // ---- the cloud save
     let blind = false, lastSig = null, busy = null, localNewest = false;
@@ -222,13 +222,17 @@ function createDrop(opts) {
         writeIn('ggd_board.json', JSON.stringify(await r.json()));
       } catch { writeIn('ggd_board.json', JSON.stringify({ error: 'offline', modes: [], overall: [] })); }
     }
-    async function score(d) {
+    async function score(d, tries = 0) {
       try {
         const r = await withTimeout(fetch(api('score'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) }), 15000);
         const j = await r.json();
         gameLog(`[score] ${d.mode}: ${j.better ? 'new best' : 'not better'}, #${j.place} of ${j.of}`);
         if (j && j.first) tellGame({ do: 'first', text: `You're #1 in ${d.title}!` });
-      } catch (err) { gameLog(`[score] couldn't send it: ${err.message}`); }
+      } catch (err) {
+        gameLog(`[score] couldn't send it: ${err.message}`);
+        // (the bot restarting: a best score isn't lost over it)
+        if (tries < 4 && !S.over) { setTimeout(() => score(d, tries + 1), 5000 * (tries + 1)).unref(); return; }
+      }
       pushSave();
       board();
     }
@@ -374,7 +378,7 @@ function createDrop(opts) {
 
     let endedOnce = false;
     async function ended(code) {
-      if (endedOnce) return;
+      if (endedOnce || S.over) return;             // (S.over: it failed, and the library was told)
       endedOnce = true;
       if (VS.on) { fetch(api('vs'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'leave' }) }).catch(() => {}); vsStop(); }
       await pushThen().catch(() => {});
@@ -395,7 +399,8 @@ function createDrop(opts) {
     S.front = () => { /* LÖVE has no way to be brought forward from outside; the window is the player's */ };
     S.stop = () => {
       if (S.over) return;
-      try { if (S.proc && S.proc.exitCode === null) S.proc.kill(); } catch { /* fine */ }
+      if (!S.proc) { S.fail(''); return; }       // (still getting ready: it doesn't start any more)
+      try { if (S.proc.exitCode === null) S.proc.kill(); } catch { /* fine */ }
     };
     S.info = () => ({ state: S.state });
     return S;

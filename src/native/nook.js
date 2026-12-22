@@ -278,11 +278,13 @@ function createNook(opts) {
       return true;
     }
     async function start({ name }) {
-      if (S.proc) return { ok: true, already: true };
+      if (S.proc || S.starting) return { ok: true, already: true };
       const discAt = discPath();
       if (!discAt || !fs.existsSync(discAt)) return { error: 'Your disc is gone from where it was: pick it again.' };
       myName = String(name || '').slice(0, 64);
-      if (!S.srv) await listen();
+      S.starting = true;
+      try { if (!S.srv) await listen(); } finally { S.starting = false; }
+      if (S.over) return { error: 'closed' };
       const env = { ...process.env, ARMENIABOT_BRIDGE_PORT: String(S.srv.address().port), ARMENIABOT_BRIDGE_KEY: key,
         ARMENIABOT_NOOK_LATEST: path.join(userDir, 'town', 'latest.gci') };
       const args = [...(rt.args || []), '--disc', discAt, '--user-dir', userDir];
@@ -462,7 +464,17 @@ function createNook(opts) {
       emit({ type: 'ended', game: GAME, code: code === undefined ? 0 : code, crashed: false });
     }
     S.front = () => { if (S.view === 'game' && S.proc) send('F', '', ''); else if (page && !page.isDestroyed()) page.show(); };
-    S.stop = () => end('stop');
+    // (the app is closing: the game closes itself, then the page sends the last save to the bot, as when its window is
+    // closed; 8 s at most. Ending both at once lost what was played since the last autosave)
+    S.stop = () => {
+      if (S.over || S.stopAsked) return;
+      if (!S.proc || !online()) { end('stop'); return; }
+      S.stopAsked = true;
+      S.quitAsked = true;
+      gameLog('[end] the app is closing: saving');
+      send('X', '', '');
+      setTimeout(() => end('stop'), 8000).unref();
+    };
     return S;
   }
 

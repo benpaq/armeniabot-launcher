@@ -13,6 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { saveBody } = require('../netguard');
 
 // name -> where it lives in the repo's native/ folder, which files of it go in the zip, the files it can't be without
 // (scripts/engines.js leaves an engine out when one is missing), and the games that use it
@@ -134,22 +135,13 @@ function createEngines({ dir, net, manifest, packaged, repoNative, resourcesNati
     const r = await net.fetch(m.url);
     if (!r.ok || !r.body) throw new Error(`Download failed (${r.status})`);
     const hash = crypto.createHash('sha256');
-    const out = fs.createWriteStream(to);
     let got = 0, last = 0;
-    const reader = r.body.getReader();
-    try {
-      for (;;) {
-        const { done: end, value } = await reader.read();
-        if (end) break;
-        hash.update(value);
-        got += value.length;
-        if (!out.write(value)) await new Promise(res => out.once('drain', res));
-        const p = Math.min(0.95, (got / m.size) * 0.95);
-        if (p - last >= 0.01) { last = p; work[name].progress = p; onChange(name); }
-      }
-    } finally {
-      await new Promise(res => out.end(res));
-    }
+    await saveBody(r.body, to, value => {
+      hash.update(value);
+      got += value.length;
+      const p = Math.min(0.95, (got / m.size) * 0.95);
+      if (p - last >= 0.01) { last = p; work[name].progress = p; onChange(name); }
+    });
     if (got !== m.size) throw new Error('The download was not complete. Try again.');
     if (hash.digest('hex') !== m.sha256) throw new Error('The download was damaged. Try again.');
   }
@@ -167,7 +159,8 @@ function createEngines({ dir, net, manifest, packaged, repoNative, resourcesNati
       await unzip(tmp, dest);
       fs.writeFileSync(path.join(dest, '.complete'), m.sha256);
       // older versions of this engine aren't needed by this build
-      for (const v of fs.readdirSync(root)) if (v !== m.version) fs.rmSync(path.join(root, v), { recursive: true, force: true });
+      // (one still in use, a game left open over an update, stays until the next time: it doesn't fail this download)
+      for (const v of fs.readdirSync(root)) if (v !== m.version && path.join(root, v) !== tmp) { try { fs.rmSync(path.join(root, v), { recursive: true, force: true }); } catch { /* in use */ } }
       delete work[name];
     } catch (err) {
       log.error('[engines]', name, err.message);

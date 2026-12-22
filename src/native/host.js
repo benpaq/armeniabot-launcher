@@ -30,6 +30,7 @@ const { createNook } = require('./nook');
 const { createKart } = require('./kart');
 const { createSims2 } = require('./sims2');
 const { createEngines, forGame, unzip } = require('./engines');
+const { createWatch } = require('../applog');
 // the engine versions this app build downloads (scripts/engines.js writes it at build time; none when run from source)
 const ENGINE_MANIFEST = (() => { try { return require('../engines.json'); } catch { return {}; } })();
 
@@ -186,9 +187,10 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
   // KH: the page in the library asks for it (native:kh in main.js) and hears it (sendKh)
   const kh = createKh({ dataDir: path.join(dataRoot, 'kh'), exeDir: () => khExeDir(app, eng), send: ev => { sendKh(ev); if (ev.t === 'ended') emit({ type: 'ended', game: 'kh', code: ev.code === null ? 0 : ev.code, crashed: false }); }, log });
   // what happened, for the library page; the library's window comes forward when the game hands back to it
+  let stopping = false;            // (the app is closing: its window doesn't come forward for that)
   function emit(ev) {
     const w = getWindow();
-    if (['library', 'close', 'ended', 'crash'].includes(ev.type) || (ev.type === 'pile' && ev.what === 'open')) {
+    if (!stopping && ['library', 'close', 'ended', 'crash'].includes(ev.type) || (!stopping && ev.type === 'pile' && ev.what === 'open')) {
       if (w && !w.isDestroyed()) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); }
     }
     send(ev);
@@ -416,6 +418,23 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
   function boundlessPage(url, o) {
     return pageWindow(url, o, { title: 'Pokémon Boundless', icon: path.join(nativeRoot(app), 'boundless', 'native', 'icon.png'), preload: 'boundless-preload.js', bg: '#0b1018' });
   }
+  // (2026-12-22) a game's page that can't be reached, takes too long or stops: the app's own "can't reach it" page, which
+  // tries again by itself (offline.html), as the library's window has. It used to be an empty window, or none at all.
+  function keepLoaded(w, url, title) {
+    const wc = w.webContents;
+    const lost = why => {
+      if (w.isDestroyed()) return;
+      log.error(`[${title}] page: ${why}`);
+      w.loadFile(path.join(__dirname, '..', 'offline.html'), { query: { to: url, why, game: title } }).catch(() => {});
+    };
+    const watch = createWatch({ loadLimit: 45000, stuck: () => { if (w.isDestroyed()) return; try { wc.stop(); } catch { /* fine */ } lost('It took too long to load.'); } });
+    wc.on('did-start-navigation', e => { if (e.isMainFrame && !e.isSameDocument) { if (/^https?:/.test(e.url)) watch.start(); else watch.shown(); } });
+    wc.on('dom-ready', () => watch.shown());
+    wc.on('did-fail-load', (e, code, desc, to, isMain) => { if (isMain && code !== -3 && /^https?:/.test(to)) { watch.shown(); lost(`${desc} (${code})`); } });
+    wc.on('render-process-gone', (e, d) => { watch.clear(); if (d && d.reason !== 'clean-exit') lost(`The page stopped (${d.reason}).`); });
+    w.on('closed', () => watch.clear());
+    w.loadURL(url).catch(() => { /* did-fail-load has it */ });
+  }
   // a game's page in a window of its own (Boundless, Chrono Trigger, Infinite Fusion, Mario Kart 64): closed() when it closes, reloaded() each time
   // it loads (again)
   function pageWindow(url, { closed, reloaded }, look) {
@@ -431,13 +450,13 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     });
     const origin = new URL(server).origin;
     const wc = w.webContents;
-    wc.on('will-navigate', (e, to) => { try { if (new URL(to).origin === origin) return; } catch { /* not a URL */ } e.preventDefault(); shell.openExternal(to).catch(() => {}); });
+    wc.on('will-navigate', (e, to) => { try { if (new URL(to).origin === origin) return; } catch { /* not a URL */ } e.preventDefault(); if (/^https?:/.test(to)) shell.openExternal(to).catch(() => {}); });
     // window.open: the page's game links go to the app (boundless:link); real links open in the browser
     wc.setWindowOpenHandler(({ url: to }) => { if (/^https?:/.test(to)) shell.openExternal(to).catch(() => {}); return { action: 'deny' }; });
     w.once('ready-to-show', () => { if (!w.isDestroyed()) w.show(); });
     w.on('closed', () => closed());
     if (reloaded) wc.on('did-navigate', () => reloaded());
-    w.loadURL(url);
+    keepLoaded(w, url, look.title);
     return {
       send: (ch, ...a) => { if (!w.isDestroyed()) wc.send(ch, ...a); },
       show: onTop => { if (w.isDestroyed()) return; w.setAlwaysOnTop(!!onTop); if (w.isMinimized()) w.restore(); w.show(); w.focus(); },
@@ -476,7 +495,7 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
     wc.on('render-process-gone', (e, d) => { crashed(d && d.reason ? String(d.reason) : 'gone'); if (!w.isDestroyed()) w.destroy(); });
     w.once('ready-to-show', () => { if (!w.isDestroyed()) { w.show(); shown(); } });
     w.on('closed', () => closed());
-    w.loadURL(url);
+    keepLoaded(w, url, 'Quest 64');
     return {
       show: () => { if (w.isDestroyed()) return; if (w.isMinimized()) w.restore(); w.show(); w.focus(); },
       close: () => { if (!w.isDestroyed()) w.close(); },
@@ -570,21 +589,28 @@ function createNative({ app, net, nativeImage, dialog, shell, roms, server, user
       });
     }
   }
+  const launching = new Map();       // id -> a start still on its way
   return {
     has,
     note: id => NOTES[id] || '',
     async launch(id, o) {
       if (!has(id)) throw new Error('This game has no native port in this app.');
-      await eng.ensureFor(id);     // (the first time: its engine is downloaded now)
-      if (id === 'kh') return { ok: true };
-      return games[id].launch({ ticket: o && o.ticket, channel: (o && o.channel) || '' });
+      // (PLAY pressed again while its engine downloads or the bot is asked: the same start, not a second game)
+      if (launching.has(id)) return launching.get(id);
+      const start = (async () => {
+        await eng.ensureFor(id);     // (the first time: its engine is downloaded now)
+        if (id === 'kh') return { ok: true };
+        return games[id].launch({ ticket: o && o.ticket, channel: (o && o.channel) || '' });
+      })().finally(() => launching.delete(id));
+      launching.set(id, start);
+      return start;
     },
     running: id => !!(games[id] && games[id].running()),
     front: id => { if (games[id]) games[id].front(); },
     write: (id, name, text) => { if (games[id]) games[id].write(name, text); },
     toast: (id, kind, title, body) => { if (games[id]) games[id].toast(kind, title, body); },
     anyRunning: () => Object.values(games).some(g => g.running()) || kh.running(),
-    stopAll: () => { for (const g of Object.values(games)) g.stop(); kh.stop(); },
+    stopAll: () => { stopping = true; for (const g of Object.values(games)) { try { g.stop(); } catch (err) { log.error('[native] stop:', err); } } kh.stop(); },
     logFile: id => (id === 'kh' ? kh.logFile : games[id] ? games[id].logFile : ''),
     kh,
     // the engines: download a game's ahead of time (INSTALL), and how that's going, for the library

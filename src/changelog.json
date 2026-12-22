@@ -206,6 +206,18 @@
     ],
     "56": [
       "Pokémon Boundless: walking into another game no longer closes and reopens the game window. The game changes in place in about 2 seconds, with the last picture held on screen until the new game is ready (needs Boundless update 41 on the bot; until then it works the old way)."
+    ],
+    "57": [
+      "A big bug hunt through the whole app. No new features, a lot of things that could go wrong and now don't:",
+      "The app opens even when Windows doesn't let it write in your Documents folder, and when it was last on a monitor that isn't connected any more. If it ever can't start, it tells you why.",
+      "Downloads and saves that got stuck (Wi-Fi changed, the PC slept) give up and try again instead of hanging. A full drive says so instead of closing the app.",
+      "A game's window that can't reach the bot, or whose page stops, says so and tries again by itself. It used to stay empty.",
+      "Closing the app while you play Pokémon Boundless or Animal Crossing saves to the bot first.",
+      "Procedural Crystal and Custom Emerald: a game that couldn't get your save from the bot can never send its own over it, also not after it restarts itself. Friends in Crystal no longer stand still for minutes after your internet drops for a moment.",
+      "Gold Guy Drop sends a best score again if the bot was restarting.",
+      "Infinite Fusion can be started again after a start that failed. Closing The Sims 2's window while it's being made stops the work.",
+      "Pressing PLAY twice starts one game, and closing one game no longer closes the app while another is still open.",
+      "New games show up in the library without opening the app again."
     ]
   }
 }

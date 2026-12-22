@@ -42,6 +42,7 @@ const DISC_NAME = /\.(iso|xiso|img|bin)$/i;
 const SYNC_EVERY = 3 * 60 * 1000;
 const MAX_SAVES = 96 * 1024 * 1024;
 
+const sleep = ms => new Promise(r => { setTimeout(r, ms).unref(); });
 const sha1 = buf => crypto.createHash('sha1').update(buf).digest('hex');
 
 // ---- the disc: default.xbe from an original Xbox disc image (XDVDFS; a plain .xiso, or a full dump with the game's
@@ -234,6 +235,7 @@ function createSims2(opts) {
     const [exe, ...pre] = [].concat(cmd);
     const args = [...pre, ...args0];
     return new Promise((resolve, reject) => {
+      if (S.cancelled) { reject(new Error('cancelled')); return; }
       let p;
       try { p = spawn(exe, args, { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (err) { reject(err); return; }
       S.kids.add(p);
@@ -480,7 +482,7 @@ function createSims2(opts) {
       state('running', { note: 'Playing on PC' });
       if (win) win.hide();
       S.timer = setInterval(() => { pushSaves(S, 'while playing'); }, SYNC_EVERY);
-      p.on('error', err => { gameLog(`[start] ${err.message}`); S.proc = null; S.status('The game didn\'t start', err.message, null, { error: true }); if (win) win.show(); });
+      p.on('error', err => { gameLog(`[start] ${err.message}`); S.proc = null; clearInterval(S.timer); S.status('The game didn\'t start', err.message, null, { error: true }); if (win) win.show(); });
       p.on('exit', async (code, sig) => {
         S.proc = null;
         clearInterval(S.timer);
@@ -489,7 +491,7 @@ function createSims2(opts) {
         if (code === 2) { if (win) win.show(); S.status('Where\'s your disc?', 'The game couldn\'t read your disc image. Pick it again.', null, { pick: true, error: true }); try { fs.rmSync(discFile); } catch { /* fine */ } return; }
         if (code !== 0 && code !== null) S.crashed = true;
         if (win) { win.show(); S.status('The Sims 2', S.cloud === 'on' ? 'Sending your saves to the bot' : 'Saved on this PC', 1, { playing: false }); }
-        await pushSaves(S, 'game closed');
+        await Promise.race([pushSaves(S, 'game closed'), sleep(60000)]);
         end(S.crashed ? 'crash' : 'exit');
       });
     }
@@ -498,6 +500,10 @@ function createSims2(opts) {
       if (S.over) return;
       S.over = true;
       clearInterval(S.timer);
+      // (its window closed while the copy was being made: the compiler stops too. It used to keep going out of sight,
+      // and the next PLAY started a second one over the same files. The parts that are done are kept)
+      S.cancelled = true;
+      for (const k of S.kids) { try { k.kill(); } catch { /* gone */ } }
       gameLog(`[end] ${why}`);
       if (S.proc) { try { S.proc.kill(); } catch { /* gone */ } }
       if (win) { const w = win; win = null; try { w.close(); } catch { /* gone */ } }
@@ -506,7 +512,7 @@ function createSims2(opts) {
       emit({ type: 'ended', game: GAME, code: S.code == null ? 0 : S.code, crashed: !!S.crashed });
     }
     // (the app quits: the saves go up first, then the game closes)
-    S.stop = async () => { if (S.proc) { await pushSaves(S, 'app closing'); try { S.proc.kill(); } catch { /* gone */ } } end('stop'); };
+    S.stop = async () => { if (S.proc) { await Promise.race([pushSaves(S, 'app closing'), sleep(6000)]); try { S.proc.kill(); } catch { /* gone */ } } end('stop'); };
     S.owns = sender => !!(win && win.owns(sender));
     return S;
   }

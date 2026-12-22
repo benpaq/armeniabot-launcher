@@ -53,6 +53,8 @@ final class NativeGames {
   private Consumer<JSONObject> listener;
   private WeakReference<Activity> library = new WeakReference<>(null);
   private boolean gameShown;
+  private Runnable again;            // the start of the running game, once more (startAgain)
+  private long startedAt;
 
   private NativeGames(Context c) {
     app = c;
@@ -121,6 +123,8 @@ final class NativeGames {
         .putExtra(LoveActivity.EXTRA_GAME, game)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     Activity a = library.get();
+    again = () -> start(dir, port, key, identity, game);
+    startedAt = System.currentTimeMillis();
     try {
       (a != null && !a.isFinishing() ? a : app).startActivity(i);
       gameShown = true;
@@ -130,9 +134,21 @@ final class NativeGames {
     }
   }
 
+  /**
+   * The game was got ready, but its window never came: Android doesn't let an app open one while you're in another app
+   * (the phone's home, during the first download), and doesn't say so. The library said PLAYING with nothing to go to
+   * until the app was closed. So: when you're back in the library, or press PLAYING, it's started again.
+   */
+  boolean startAgain() {
+    if (!crystal.running() || !gameShown || again == null || crystal.heardFrom() || System.currentTimeMillis() - startedAt < 4000) return false;
+    again.run();
+    return true;
+  }
+
   /** PLAYING in the library, or Poképile closed: the game's window comes forward. */
   void front() {
     if (!crystal.running() || !gameShown) return;
+    if (startAgain()) return;
     crystal.front();
     try {
       app.startActivity(new Intent(app, LoveActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));

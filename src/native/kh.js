@@ -174,7 +174,7 @@ function createKh(opts) {
         sock.on('error', () => {});
         sock.on('close', () => { if (s.conn === sock) { s.conn = null; gameLog('[line] closed'); } });
       });
-      s.srv.on('error', err => { gameLog(`[line] ${err.message}`); resolve({ error: err.message }); });
+      s.srv.on('error', err => { gameLog(`[line] ${err.message}`); s.over = true; resolve({ error: err.message }); });
       s.srv.listen(0, '127.0.0.1', () => {
         const port = s.srv.address().port;
         const penv = { ...process.env, ...env, KHDAYS_APP_LINE: String(port) };

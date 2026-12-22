@@ -26,6 +26,7 @@ const { prepareGame } = require('./gamefiles');
 const CRYSTAL_SHA1 = new Set(['f4cd194bdee0d04ca4eac29e09b8e4e9d818c133', 'f2f52230b536214ef7c9924f483392993e226cfb']);
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const limit = ms => new Promise(r => { setTimeout(r, ms).unref(); });      // (how long something may take: it keeps nothing open)
 const sha1 = buf => crypto.createHash('sha1').update(buf).digest('hex');
 
 // ---- the local line: "<op> <length> <name>\n" + bytes (bridge.lua)
@@ -159,7 +160,7 @@ function createCrystal(opts) {
     let worldText = null, cloudText = null, configText = null, blind = false;
     async function getWorld() {
       try {
-        const r = await Promise.race([fetch(`${base}world?${q}`, { cache: 'no-store' }), sleep(8000).then(() => null)]);
+        const r = await Promise.race([fetch(`${base}world?${q}`, { cache: 'no-store' }), limit(8000).then(() => null)]);
         worldText = r && r.ok ? await r.text() : '';
       } catch { worldText = ''; }
     }
@@ -167,7 +168,7 @@ function createCrystal(opts) {
       const from = Date.now();
       for (let tries = 1; ; tries++) {
         try {
-          const r = await Promise.race([fetch(`${base}save?${q}`, { cache: 'no-store' }), sleep(25000).then(() => { throw new Error('no answer'); })]);
+          const r = await Promise.race([fetch(`${base}save?${q}`, { cache: 'no-store' }), limit(25000).then(() => { throw new Error('no answer'); })]);
           if (r.status === 200) { cloudText = await r.text(); return; }
           if (r.status === 204) { cloudText = ''; return; }
           throw new Error(`HTTP ${r.status}`);
@@ -261,8 +262,13 @@ function createCrystal(opts) {
       started++;
       if (started > 1) {          // the game started itself again (a page reload on the web): fresh world list + save
         stopLink();
+        // (the last save goes up before the bot is asked for it, or an older one could come back; and what a "blind" game
+        // saved never goes up, also not after a restart that could reach the bot: build 168's rule)
+        await cloudThen().catch(() => {});
+        box.delete('coop_cloudsave');
         worldText = cloudText = null; blind = false;
         await Promise.all([getWorld(), getSave()]);
+        box.delete('coop_cloudsave');
       }
       put('coop_world', worldText || '');
       put('coop_cloud', cloudText || '');
@@ -446,7 +452,7 @@ function createCrystal(opts) {
     }
     // (leaving: the save up first, a few seconds at most)
     function cloudThen() {
-      return Promise.race([cloudPush().then(() => cloudPush()), sleep(5000)]);
+      return Promise.race([cloudPush().then(() => cloudPush()), limit(5000)]);
     }
 
     // ---- the co-op link (the page's startCoop, the same body and timings) -----------------------------
@@ -456,7 +462,7 @@ function createCrystal(opts) {
       L = { busy: false, fails: 0, nextTry: 0, lastPost: 0, lastMsgAt: 0, lastOut: null, lastMoveAt: 0, lastPeers: '',
         lastSend: '', lastSentOut: null, recv: [], recvTop: 0, boot: null, localSeq: 0, roster: new Map(),
         ws: null, wsTries: 0, wsNext: 0, wsUp: false, rtt: -1, rttMax: -1, pingAt: 0, lastPing: 0, wsDrops: 0,
-        postMs: -1, linkAt: 0, rttMaxAt: Date.now(), pics: {}, dead: false };
+        postMs: -1, linkAt: 0, rttMaxAt: Date.now(), pics: {}, dead: false, heardAt: 0 };
       L.timer = every(16, tick);
     }
     function stopLink(bye) {
@@ -515,9 +521,10 @@ function createCrystal(opts) {
       let sock;
       try { sock = new opts.WebSocket(url.toString(), { headers: { 'User-Agent': opts.userAgent || 'armeniabot Activities', Origin: new URL(server).origin } }); } catch { wsFailed(); return; }
       l.ws = sock;
-      sock.onopen = () => { if (L !== l) return; l.wsUp = true; l.wsTries = 0; l.lastPost = 0; l.pingAt = 0; };
+      sock.onopen = () => { if (L !== l || l.ws !== sock) return; l.wsUp = true; l.heardAt = Date.now(); l.wsTries = 0; l.lastPost = 0; l.pingAt = 0; };
       sock.onmessage = e => {
-        if (L !== l) return;
+        if (L !== l || l.ws !== sock) return;
+        l.heardAt = Date.now();
         const d = typeof e.data === 'string' ? e.data : null;
         if (d === null) return;
         if (d === 'pong') {
@@ -573,6 +580,16 @@ function createCrystal(opts) {
       l.lastSend = send;
       if (out !== l.lastOut) { l.lastOut = out; l.lastMoveAt = now; }
       const body = out + (send ? '\n' + send.replace(/\n+$/, '') : '') + '\nA ' + l.recvTop + (l.boot ? ' ' + l.boot : ' none');
+      // the line looks open but nothing at all came over it for 25 s, not even an answer to a ping (the PC slept, the
+      // Wi-Fi changed): a new one now. Windows can take many minutes to say so itself, and friends stood still till then
+      if (l.wsUp && l.ws && now - l.heardAt > 25000) {
+        const old = l.ws;
+        l.ws = null; l.wsUp = false; l.pingAt = 0; l.wsDrops++;
+        gameLog('[link] nothing heard for 25 s: connecting again');
+        try { old.close(); } catch { /* gone */ }
+        wsFailed();
+        put('native_ping', 'away');
+      }
       if (l.wsUp && l.ws && l.ws.readyState === 1) {
         if (now - l.lastPing > 5000 && !l.pingAt) { l.lastPing = now; l.pingAt = now; try { l.ws.send('ping'); } catch { /* gone */ } }
         else if (l.pingAt && now - l.pingAt > 10000) { l.rtt = now - l.pingAt; l.rttMax = Math.max(l.rttMax, l.rtt); l.pingAt = 0; }
@@ -590,7 +607,7 @@ function createCrystal(opts) {
       l.lastPost = now;
       l.busy = true;
       const postAt = now;
-      fetch(`${base}coop?${q}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body })
+      fetch(`${base}coop?${q}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body, answerMs: 15000 })
         .then(r => {
           if (r.status === 404) { stopLink(); drop('coop_on'); throw null; }       // a server without co-op
           if (!r.ok) throw new Error(`coop ${r.status}`);
@@ -632,7 +649,7 @@ function createCrystal(opts) {
     }
     let endedOnce = false;
     async function ended(code) {
-      if (endedOnce) return;
+      if (endedOnce || S.over) return;             // (S.over: it failed, and the library was told)
       endedOnce = true;
       await cloudThen().catch(() => {});
       stopLink(true);
@@ -646,6 +663,7 @@ function createCrystal(opts) {
     }
     S.fail = msg => {
       if (S.over) return;
+      stopLink(true);
       finish();
       try { if (S.proc && S.proc.exitCode === null) S.proc.kill(); } catch { /* fine */ }
       emit({ type: 'ended', game: 'crystal', error: msg });
@@ -654,6 +672,7 @@ function createCrystal(opts) {
     S.write = (name, t) => put(name, t);
     S.stop = () => {                       // the app is closing: the game saves up and closes too
       if (S.over) return;
+      if (!S.proc) { S.fail(''); return; }  // (still getting ready: it doesn't start any more)
       say('X');
       setTimeout(() => { try { if (S.proc && S.proc.exitCode === null) S.proc.kill(); } catch { /* fine */ } }, 8000);
     };

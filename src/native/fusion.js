@@ -117,10 +117,15 @@ function createFusion(opts) {
 
     // ---- a start: our scripts in, the save slot's files in, Game.exe
     async function start(o) {
-      if (S.proc && S.proc.exitCode === null) throw new Error('The game is already running.');
+      if (S.starting || (S.proc && S.proc.exitCode === null)) throw new Error('The game is already running.');
+      S.starting = true;
+      try { return await startOnce(o); } finally { S.starting = false; }
+    }
+    async function startOnce(o) {
       const uid = String(o.uid || '').replace(/\D/g, '').slice(0, 25), slot = Number(o.slot);
       if (!uid || !(slot >= 1 && slot <= 20)) throw new Error('No save slot to start.');
       await prepare();
+      if (S.over) throw new Error('The window was closed.');
       const rt = opts.runtime(gameDir);
       // our scripts: Data/Scripts/998_zArmenia (the game loads its script folders in order), only this start's
       const ours = path.join(gameDir, 'Data', 'Scripts', '998_zArmenia');
@@ -227,7 +232,16 @@ function createFusion(opts) {
       clearInterval(S.timer); clearInterval(S.scan);
       S.timer = setInterval(pump, 15);
       S.scan = setInterval(scanSaves, 1000);
-      proc.on('error', err => { gameLog(`[start] ${err.message}`); toPage('fusion:exit', -1, `The game wouldn't start: ${err.message}`); });
+      proc.on('error', err => {
+        gameLog(`[start] ${err.message}`);
+        if (S.proc !== proc) return;
+        // (a program that never started has no exit: without this, every later start said "already running")
+        S.proc = null;
+        clearInterval(S.timer); clearInterval(S.scan);
+        toPage('fusion:exit', -1, `The game wouldn't start: ${err.message}`);
+        state('idle', { note: '' });
+        if (S.page && !S.page.isDestroyed()) S.page.show();
+      });
       proc.on('exit', (code, sig) => {
         gameLog(`---- the game ended (${code === null ? sig : code})`);
         if (S.proc !== proc) return;

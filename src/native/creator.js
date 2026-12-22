@@ -26,6 +26,7 @@ const { frame, reader, unzipFiles } = require('./crystal');
 const EMERALD_SHA1 = new Set(['f3ae088181bf583e55daf962a92bb46f4f1d07b7']);
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const limit = ms => new Promise(r => { setTimeout(r, ms).unref(); });      // (how long something may take: it keeps nothing open)
 const sha1 = buf => crypto.createHash('sha1').update(buf).digest('hex');
 
 async function emeraldRomIn(name, data) {
@@ -227,7 +228,7 @@ function createCreator(opts) {
   }
 
   async function getBundle(base, q) {
-    const r = await Promise.race([fetch(`${base}bundle?${q}`, { cache: 'no-store' }), sleep(30000).then(() => { throw new Error('the bot didn\'t answer'); })]);
+    const r = await Promise.race([fetch(`${base}bundle?${q}`, { cache: 'no-store' }), limit(30000).then(() => { throw new Error('the bot didn\'t answer'); })]);
     if (!r.ok) throw new Error(`Couldn't get your creations from the bot (${r.status}).`);
     return r.json();
   }
@@ -282,7 +283,7 @@ function createCreator(opts) {
       const from = Date.now();
       for (let tries = 1; ; tries++) {
         try {
-          const r = await Promise.race([fetch(`${base}save?${q}`, { cache: 'no-store' }), sleep(25000).then(() => { throw new Error('no answer'); })]);
+          const r = await Promise.race([fetch(`${base}save?${q}`, { cache: 'no-store' }), limit(25000).then(() => { throw new Error('no answer'); })]);
           if (r.status === 200) { cloudText = await r.text(); return; }
           if (r.status === 204) { cloudText = ''; return; }
           throw new Error(`HTTP ${r.status}`);
@@ -310,7 +311,7 @@ function createCreator(opts) {
       return cloudBusy;
     }
     // (leaving: the save up first, a few seconds at most)
-    function cloudThen() { return Promise.race([cloudPush().then(() => cloudPush()), sleep(5000)]); }
+    function cloudThen() { return Promise.race([cloudPush().then(() => cloudPush()), limit(5000)]); }
     async function getConfig() {
       try {
         const r = await fetch(`${base}config.json`, { cache: 'no-store' });
@@ -386,6 +387,7 @@ function createCreator(opts) {
       if (started > 1) {          // the game started itself again (a page reload on the web): your newest creations
         try { bundle = await getBundle(base, q); packFiles = bundleFiles(bundle, opts.decodeImage); } catch (err) { log.warn('[emerald] bundle again:', err.message); }
         await cloudThen().catch(() => {});
+        drop('coop_cloudsave');       // (before "blind" goes: what a game saved without the bot's copy never goes up)
         cloudText = null; blind = false;
         await getSave();
         drop('coop_cloudsave');
@@ -412,7 +414,7 @@ function createCreator(opts) {
         try { buf = fs.readFileSync(cache); } catch { /* not yet */ }
         for (let tries = 0; !buf && tries < 3; tries++) {
           try {
-            const r = await Promise.race([fetch(`${base}${j.url}?${q}&v=${j.v}`, { cache: 'no-store' }), sleep(60000).then(() => { throw new Error('no answer'); })]);
+            const r = await Promise.race([fetch(`${base}${j.url}?${q}&v=${j.v}`, { cache: 'no-store' }), limit(60000).then(() => { throw new Error('no answer'); })]);
             if (!r.ok) throw new Error(`the bot said ${r.status}`);
             buf = Buffer.from(await r.arrayBuffer());
             try {
@@ -594,7 +596,7 @@ function createCreator(opts) {
     // ---- the end
     let endedOnce = false;
     async function ended(code) {
-      if (endedOnce) return;
+      if (endedOnce || S.over) return;             // (S.over: it failed, and the library was told)
       endedOnce = true;
       await cloudThen().catch(() => {});
       finish();
@@ -617,6 +619,7 @@ function createCreator(opts) {
     S.front = () => say('F', 'front');
     S.stop = () => {
       if (S.over) return;
+      if (!S.proc) { S.fail(''); return; }  // (still getting ready: it doesn't start any more)
       say('X');
       setTimeout(() => { try { if (S.proc && S.proc.exitCode === null) S.proc.kill(); } catch { /* fine */ } }, 8000);
     };
