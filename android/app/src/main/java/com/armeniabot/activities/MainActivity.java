@@ -11,6 +11,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.webkit.CookieManager;
+import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebBackForwardList;
@@ -59,7 +60,8 @@ import java.util.regex.Pattern;
 public class MainActivity extends Activity {
   static final String SERVER = BuildConfig.SERVER;
   static final String EXTRA_OPEN = "open";
-  private static final int FILES = 11, NOTIFY = 12;
+  private static final int FILES = 11, NOTIFY = 12, MIC = 13;
+  private PermissionRequest micAsk;   // (a game's page waiting for Android's microphone question)
   // the window may go to the library and Discord's sign-in (and its captcha); every other link opens in the browser
   private static final Pattern SIGN_IN = Pattern.compile("^((.+\\.)?discord\\.com|(.+\\.)?discordapp\\.com|(.+\\.)?hcaptcha\\.com)$");
 
@@ -454,6 +456,14 @@ public class MainActivity extends Activity {
   @Override
   public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
     super.onRequestPermissionsResult(code, perms, results);
+    if (code == MIC) {
+      PermissionRequest ask = micAsk;
+      micAsk = null;
+      if (ask == null) return;
+      if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) ask.grant(new String[] { PermissionRequest.RESOURCE_AUDIO_CAPTURE });
+      else ask.deny();
+      return;
+    }
     if (code != NOTIFY) return;
     if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
       Toast.makeText(this, "Reminder set for " + Settings.reminderTime(this) + " every day.", Toast.LENGTH_SHORT).show();
@@ -537,6 +547,27 @@ public class MainActivity extends Activity {
   }
 
   private class Chrome extends WebChromeClient {
+    /**
+     * A game's page wants the microphone (Armiinia Home's setting that moves your mouth while you talk): only the bot's
+     * own pages may ask, only for the microphone, and Android asks the player the first time. Anything else: no.
+     */
+    @Override
+    public void onPermissionRequest(PermissionRequest ask) {
+      runOnUiThread(() -> {
+        Uri from = ask.getOrigin(), own = Uri.parse(SERVER);
+        boolean ours = from != null && "https".equals(from.getScheme()) && own.getHost() != null && own.getHost().equalsIgnoreCase(from.getHost());
+        String[] want = ask.getResources();
+        if (!ours || want.length != 1 || !PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(want[0])) { ask.deny(); return; }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { ask.grant(want); return; }
+        if (micAsk != null) micAsk.deny();
+        micAsk = ask;
+        requestPermissions(new String[] { android.Manifest.permission.RECORD_AUDIO }, MIC);
+      });
+    }
+
+    @Override
+    public void onPermissionRequestCanceled(PermissionRequest ask) { if (micAsk == ask) micAsk = null; }
+
     @Override
     public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
       if (fileCallback != null) fileCallback.onReceiveValue(null);
