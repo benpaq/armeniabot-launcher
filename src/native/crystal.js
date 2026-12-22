@@ -139,13 +139,33 @@ function createCrystal(opts) {
     const box = new Map();               // the game's /tmp files, as the app last heard them (name -> Buffer)
     const text = name => (box.has(name) ? box.get(name).toString('utf8') : '');
     const has = name => box.has(name);
+    // (while the game isn't reading, paused or the PC asleep, only the newest copy of each file waits: the co-op files
+    // change many times a second, the inbox grows with each one, and sending every copy piled up gigabytes for the
+    // game to work through when it woke)
+    const waiting = new Map();           // what -> frame, in the order of their last change
+    function toGame(what, fr) {
+      const c = S.conn;
+      if (!c || c.destroyed) return;
+      if (waiting.size || c.writableLength > 256 * 1024) {
+        if (!waiting.size) c.once('drain', () => {
+          if (S.conn !== c || c.destroyed) { waiting.clear(); return; }
+          const all = Array.from(waiting.values());
+          waiting.clear();
+          for (const f of all) c.write(f);
+        });
+        waiting.delete(what);
+        waiting.set(what, fr);
+        return;
+      }
+      c.write(fr);
+    }
     function put(name, data) {           // a file for the game
       const b = Buffer.isBuffer(data) ? data : Buffer.from(String(data), 'utf8');
       box.set(name, b);
-      if (S.conn && !S.conn.destroyed) S.conn.write(frame('W', name, b));
+      toGame('/' + name, frame('W', name, b));
     }
-    function drop(name) { box.delete(name); if (S.conn && !S.conn.destroyed) S.conn.write(frame('D', name, '')); }
-    function say(op, how) { if (S.conn && !S.conn.destroyed) S.conn.write(frame(op, how || '', '')); }
+    function drop(name) { box.delete(name); toGame('/' + name, frame('D', name, '')); }
+    function say(op, how) { toGame(op + (how || ''), frame(op, how || '', '')); }
     const state = (st, extra) => { S.state = st; emit({ type: 'state', game: 'crystal', state: st, ...extra }); };
     const timers = [];
     const every = (ms, fn) => { const t = setInterval(() => { try { fn(); } catch (err) { log.error('[crystal]', err); } }, ms); timers.push(t); return t; };
@@ -226,6 +246,7 @@ function createCrystal(opts) {
               hello = true;
               if (S.conn && S.conn !== sock) S.conn.destroy();
               S.conn = sock;
+              waiting.clear();
               connected();
               return;
             }

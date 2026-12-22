@@ -58,22 +58,27 @@ local function flush()
   end
 end
 
+-- (reads every whole message by its place in the buffer and cuts the buffer once at the end: after the PC slept, the
+-- app's backlog can be thousands of messages, and cutting the rest of the buffer off after each one copied it again
+-- for every message, gigabytes of copies, and the game's memory blew up on waking)
 local function dispatch()
+  local at = 1
   while true do
-    local nl = inbuf:find("\n", 1, true)
-    if not nl then return end
-    local op, len, name = inbuf:sub(1, nl - 1):match("^(%u) (%d+) (.*)$")
+    local nl = inbuf:find("\n", at, true)
+    if not nl then break end
+    local op, len, name = inbuf:sub(at, nl - 1):match("^(%u) (%d+) (.*)$")
     if not op then B.lost("bad message"); return end
     len = tonumber(len)
-    if #inbuf < nl + len then return end
+    if #inbuf < nl + len then break end
     local data = inbuf:sub(nl + 1, nl + len)
-    inbuf = inbuf:sub(nl + len + 1)
+    at = nl + len + 1
     local fn = B.on[op]
     if fn then
       local ok, err = pcall(fn, name ~= "-" and name or "", data)
       if not ok then print("[native] bridge " .. op .. ": " .. tostring(err)) end
     end
   end
+  if at > 1 then inbuf = inbuf:sub(at) end
 end
 
 function B.pump()
