@@ -551,8 +551,12 @@ local function drawToasts(s, W, H)
   local f1, f2 = font(15 * s), font(13 * s)
   local w = math.min(W - 40 * s, 430 * s)
   local pad = 12 * s
-  local _, tl = f2:getWrap(cur.text or "", w - pad * 2)
-  local h = pad * 2 + f1:getHeight() + (#tl > 0 and (#tl * f2:getHeight() + 4 * s) or 0)
+  -- (both wrap: a game's own note is one long title, and it ran out of the box)
+  local title, text = cur.title or "", cur.text or ""
+  local _, hl = f1:getWrap(title, w - pad * 2)
+  local _, tl = f2:getWrap(text, w - pad * 2)
+  local titleH = math.max(1, #hl) * f1:getHeight()
+  local h = pad * 2 + titleH + (text ~= "" and (#tl * f2:getHeight() + 4 * s) or 0)
   local x, y = math.floor((W - w) / 2), math.floor(14 * s + (1 - a) * -10 * s)
   local c = cur.kind == "ach" and GOLD or cur.kind == "note" and { 0.94, 0.42, 0.37 } or ACCENT
   love.graphics.setColor(0.06, 0.08, 0.12, 0.94 * a)
@@ -561,10 +565,10 @@ local function drawToasts(s, W, H)
   love.graphics.setLineWidth(math.max(1, 2 * s))
   rect("line", x, y, w, h, 8 * s)
   love.graphics.setFont(f1)
-  love.graphics.print(cur.title or "", x + pad, y + pad)
+  love.graphics.printf(title, x + pad, y + pad, w - pad * 2, "left")
   love.graphics.setFont(f2)
   love.graphics.setColor(0.88, 0.91, 0.95, a)
-  love.graphics.printf(cur.text or "", x + pad, y + pad + f1:getHeight() + 4 * s, w - pad * 2, "left")
+  love.graphics.printf(text, x + pad, y + pad + titleH + 4 * s, w - pad * 2, "left")
 end
 
 -- the game stopped on an error: its own screen says so, the overlay steps aside (and stops taking keys)

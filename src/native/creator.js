@@ -313,12 +313,12 @@ function createCreator(opts) {
       // doesn't look at them)
       const failed = why => {
         gameLog(`[cloud] couldn't send the save: ${why}`);
-        if (++cloudFails === 10) toast('other', 'Your last save is on this PC but hasn\'t reached the bot yet. Still trying.', '');
+        if (++cloudFails === 10) toast('other', 'Your save hasn\'t reached the bot', 'It\'s safe on this PC. Still trying.');
       };
       cloudBusy = fetch(`${base}save?${q}&w=${Number(bundle.wipe) || 0}&at=${cloudAt}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body })
         .then(r => {
           if (r.ok) { cloudUp = body; cloudAt = savedAtOf(body); cloudFails = 0; gameLog(`[cloud] save sent up (${body.length} bytes)`); }
-          else if (r.status === 409) { blind = true; gameLog('[cloud] this run was wiped by an admin'); toast('other', 'This run was wiped by an admin. Open the game again to start fresh.', ''); }
+          else if (r.status === 409) { blind = true; gameLog('[cloud] this run was wiped by an admin'); toast('other', 'An admin wiped this run', 'Open the game again to start fresh.'); }
           else failed(`the bot said ${r.status}`);
         }, err => failed(err.message))
         .then(() => { cloudBusy = null; });
@@ -577,7 +577,7 @@ function createCreator(opts) {
         W.ws = null; W.watchers = 0; clearInterval(W.timer); W.timer = null;
         if (!(e && e.code === 4000)) return watchRetry();
         // 4000: this player opened the game somewhere else (both would go on saving over each other without a word)
-        toast('other', 'Custom Emerald is open in another window or device too. Whichever saves last is the save you keep.', '');
+        toast('other', 'Custom Emerald is open twice', 'Another window or device has it open too. Whichever saves last is the save you keep.');
       };
       sock.onerror = () => { try { sock.close(); } catch { /* gone */ } };
     }
