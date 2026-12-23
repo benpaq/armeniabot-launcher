@@ -1,6 +1,4 @@
-A bug hunt through the whole app:
-When a big game uses up the phone's memory, the app no longer closes. It opens the library again and says what happened.
-The phone's Back button works again after you leave Pokémon Platinum.
-Procedural Crystal: a game that couldn't get your save from the bot can never send its own over it, also not after it restarts itself. Friends no longer stand still for minutes after switching between Wi-Fi and mobile data. If you left the app during the first download, the game opens when you come back.
-Coming back to the app after a long time no longer shows an empty screen, and "Can't reach armeniabot" tries again by itself.
-The app finds its own updates again when many PC updates came out in between.
+Armiinia Home is in the app:
+Visit your room, answer questions, dress up and go out into Armiinia Home with your friends, all with buttons made for phones.
+Everything you hold has its own buttons, and the PhysGun works with a tap.
+If you switch on the microphone in Armiinia Home's settings, your mouth moves while you talk. Android asks you first, and your voice is never sent.
